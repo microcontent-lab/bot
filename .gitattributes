@@ -1,0 +1,12 @@
+# В репозитории все текстовые файлы хранятся с LF — у всех одинаково.
+* text=auto eol=lf
+
+# Windows-скрипты должны остаться CRLF, иначе cmd их не поймёт.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Бинарные файлы Git не трогает вообще.
+*.png binary
+*.jpg binary
+*.mp3 binary
+*.mp4 binary
