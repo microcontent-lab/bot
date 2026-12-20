@@ -1,8 +1,11 @@
-# Линтер. Создаётся на шаге 3.
+# Линтер. Создаётся на шаге 3, формат конфига v2: линтеры в linters,
+# проверщики форматирования (gofmt) — в отдельном разделе formatters.
 version: "2"
 linters:
-enable:
-- govet
-- errcheck
-- staticcheck
-- gofmt
+  enable:
+    - govet
+    - errcheck
+    - staticcheck
+formatters:
+  enable:
+    - gofmt

@@ -85,7 +85,7 @@ func readEnv(path string) error {
 	if err != nil {
 		return fmt.Errorf("не могу открыть %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // при чтении ошибка закрытия не влияет на результат
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		key, val, ok := cutLine(sc.Text())
