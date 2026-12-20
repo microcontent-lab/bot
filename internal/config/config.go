@@ -1,7 +1,147 @@
 package config
 
-// СЛОЙ: config. ЗАДАЧА: шаг 4.
-// ОТВЕТСТВЕННОСТЬ: чтение .env, валидация обязательных значений, ProxyURL по адаптерам (Telegram/YouTube).
-// МОЖНО ИМПОРТИРОВАТЬ: os, strconv, time.
+// СЛОЙ: config. ЗАДАЧА: шаг 5.
+// ОТВЕТСТВЕННОСТЬ: чтение .env и окружения, валидация обязательных значений, ProxyURL по адаптерам (Telegram/YouTube).
+// МОЖНО ИМПОРТИРОВАТЬ: bufio, fmt, os, strings.
 // НЕЛЬЗЯ: импортировать domain/usecase/adapter.
 // ГОТОВО, КОГДА: отсутствие обязательного ключа даёт понятную ошибку на старте.
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Config — все настройки сервиса, собранные из переменных окружения.
+type Config struct {
+	DatabaseDSN string
+	RedisAddr   string
+	LogLevel    string
+	MinIO       MinIO
+	Telegram    Telegram
+	YouTube     YouTube
+	GigaChat    GigaChat
+}
+
+// MinIO — подключение к объектному хранилищу медиа.
+type MinIO struct {
+	Endpoint  string
+	AccessKey string
+	SecretKey string
+	Bucket    string
+}
+
+// Telegram — токен админ-бота и необязательный прокси.
+type Telegram struct {
+	Token    string
+	ProxyURL string
+}
+
+// YouTube — прокси для скачивания (YouTube из РФ напрямую недоступен).
+type YouTube struct {
+	ProxyURL string
+}
+
+// GigaChat — ключ API Сбера для текста и картинок.
+type GigaChat struct {
+	Key string
+}
+
+// Load собирает Config: сначала подгружает .env, затем читает окружение.
+func Load() (*Config, error) {
+	if err := readEnv(".env"); err != nil {
+		return nil, err
+	}
+	c := &Config{
+		DatabaseDSN: os.Getenv("DATABASE_DSN"),
+		RedisAddr:   os.Getenv("REDIS_ADDR"),
+		LogLevel:    orDefault(os.Getenv("LOG_LEVEL"), "info"),
+		MinIO: MinIO{
+			Endpoint:  os.Getenv("MINIO_ENDPOINT"),
+			AccessKey: os.Getenv("MINIO_ACCESS_KEY"),
+			SecretKey: os.Getenv("MINIO_SECRET_KEY"),
+			Bucket:    os.Getenv("MINIO_BUCKET"),
+		},
+		Telegram: Telegram{
+			Token:    os.Getenv("TELEGRAM_TOKEN"),
+			ProxyURL: os.Getenv("TELEGRAM_PROXY_URL"),
+		},
+		YouTube:  YouTube{ProxyURL: os.Getenv("YOUTUBE_PROXY_URL")},
+		GigaChat: GigaChat{Key: os.Getenv("GIGACHAT_KEY")},
+	}
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// readEnv подгружает пары KEY=VALUE из файла в окружение, не перетирая уже заданные.
+func readEnv(path string) error {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil // файла нет — не ошибка: переменные могли задать снаружи
+	}
+	if err != nil {
+		return fmt.Errorf("не могу открыть %s: %w", path, err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		key, val, ok := cutLine(sc.Text())
+		if !ok {
+			continue
+		}
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		if err := os.Setenv(key, val); err != nil {
+			return fmt.Errorf("не могу поставить %s: %w", key, err)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("не могу прочитать %s: %w", path, err)
+	}
+	return nil
+}
+
+// cutLine достаёт KEY и VALUE из строки .env; false — для комментариев, пустых и битых строк.
+func cutLine(line string) (key, val string, ok bool) {
+	s := strings.TrimSpace(line)
+	if s == "" || strings.HasPrefix(s, "#") {
+		return "", "", false
+	}
+	k, v, found := strings.Cut(s, "=")
+	if !found {
+		return "", "", false
+	}
+	k = strings.TrimSpace(k)
+	v = strings.Trim(strings.TrimSpace(v), `"'`)
+	if k == "" {
+		return "", "", false
+	}
+	return k, v, true
+}
+
+// check требует наличия обязательных переменных и называет недостающую по имени.
+func (c *Config) check() error {
+	required := []string{
+		"DATABASE_DSN", "REDIS_ADDR",
+		"MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_BUCKET",
+		"TELEGRAM_TOKEN",
+	}
+	for _, name := range required {
+		if os.Getenv(name) == "" {
+			return fmt.Errorf("нет обязательной переменной %s: задай её в .env или в окружении", name)
+		}
+	}
+	return nil
+}
+
+// orDefault возвращает def, если val пустая.
+func orDefault(val, def string) string {
+	if val == "" {
+		return def
+	}
+	return val
+}

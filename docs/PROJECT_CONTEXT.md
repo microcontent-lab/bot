@@ -23,7 +23,7 @@
 
 ## Стек
 - Go 1.27, stdlib в приоритете; новые зависимости — только с согласия владельца.
-- PostgreSQL (pgxpool), Redis + Asynq (очередь), MinIO (медиа), ffmpeg, yt-dlp, slog.
+- PostgreSQL (pgxpool), Redis + Asynq (очередь), MinIO (медиа), ffmpeg, yt-dlp, zap (логи).
 - AI: текст и обложка на старте — GigaChat/Kandinsky; запасные — Qwen/DeepSeek через RU-агрегатор.
 - Озвучка: Yandex SpeechKit + Silero. Схемы: Mermaid через Kroki.
 - Сеть: глобального VPN нет; зарубежный прокси только у адаптеров Telegram и YouTube.
