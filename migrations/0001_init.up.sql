@@ -1,0 +1,2 @@
+-- Миграция (шаг 8): items, assets, publications, moderations.
+-- Вшивается в exe через embed. Пусто до шага 8.

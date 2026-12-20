@@ -1,0 +1,2 @@
+# Образ процесса bot. Создаётся на шаге 5.
+FROM golang:1.27-alpine AS build
