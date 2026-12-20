@@ -1,6 +1,6 @@
 # Локальная инфраструктура для разработки: Postgres, Redis, MinIO, asynqmon.
 # Поднять: docker compose up -d (или make up). Остановить: docker compose down (или make down).
-# Данные живут в томах pgdata и miniodata и переживают остановку контейнеров.
+# Данные живут в томах pgdata, redisdata и miniodata и переживают остановку контейнеров.
 
 services:
   postgres:
@@ -13,8 +13,6 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # миграции видны внутри контейнера, чтобы применять их через psql
-      - ./migrations:/migrations:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bot -d bot"]
       interval: 5s
@@ -25,6 +23,8 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -52,13 +52,16 @@ services:
 
   # Веб-панель задач очереди: видно задачи, ретраи и ошибки. Пока пусто — это нормально.
   asynqmon:
-    image: hibiken/asynqmon:latest
+    # Тег фиксированный, не latest: панель не должна внезапно обновиться под нами.
+    image: hibiken/asynqmon:0.7.2
     command: ["--redis-addr=redis:6379"]
     ports:
       - "8080:8080"
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:
+  redisdata:
   miniodata:
