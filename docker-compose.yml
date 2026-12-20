@@ -1,2 +1,64 @@
-# Postgres + Redis + MinIO (+ asynqmon). Создаётся на шаге 5.
-services: {}
+# Локальная инфраструктура для разработки: Postgres, Redis, MinIO, asynqmon.
+# Поднять: docker compose up -d (или make up). Остановить: docker compose down (или make down).
+# Данные живут в томах pgdata и miniodata и переживают остановку контейнеров.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bot
+      POSTGRES_PASSWORD: bot
+      POSTGRES_DB: bot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # миграции видны внутри контейнера, чтобы применять их через psql
+      - ./migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bot -d bot"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    # Официальный minio/minio удалён с Docker Hub, quay.io требует вход.
+    # Зеркало milvusdb/minio с тем же тегом; тег фиксированный, не latest.
+    image: milvusdb/minio:RELEASE.2024-05-28T17-19-04Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000" # S3 API: сюда ходит наш код
+      - "9001:9001" # веб-консоль для человека
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Веб-панель задач очереди: видно задачи, ретраи и ошибки. Пока пусто — это нормально.
+  asynqmon:
+    image: hibiken/asynqmon:latest
+    command: ["--redis-addr=redis:6379"]
+    ports:
+      - "8080:8080"
+    depends_on:
+      - redis
+
+volumes:
+  pgdata:
+  miniodata:
