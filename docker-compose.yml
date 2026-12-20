@@ -1,0 +1,2 @@
+# Postgres + Redis + MinIO (+ asynqmon). Создаётся на шаге 5.
+services: {}
