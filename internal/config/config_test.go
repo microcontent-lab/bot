@@ -23,7 +23,7 @@ func setAll(t *testing.T, skip string) {
 	t.Helper()
 	for k, v := range allRequired {
 		if k == skip {
-			os.Unsetenv(k)
+			_ = os.Unsetenv(k) // снять намеренно: ошибка здесь не важна для теста
 			continue
 		}
 		t.Setenv(k, v)
@@ -94,7 +94,7 @@ func TestReadEnvNoOverride(t *testing.T) {
 		t.Fatalf("не записал тестовый .env: %v", err)
 	}
 	t.Setenv("DATABASE_DSN", "from-env")
-	defer os.Unsetenv("TEMP_TEST_VAR")
+	defer func() { _ = os.Unsetenv("TEMP_TEST_VAR") }() // убрать за собой, ошибка не важна
 	if err := readEnv(path); err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
