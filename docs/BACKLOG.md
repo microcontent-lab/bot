@@ -45,7 +45,7 @@
     → озвучка → awaiting_moderation → превью админу.
     Готово, когда: вопрос проходит весь путь до превью с кнопками.
 13. feat/ai — adapter/ai/client + gigachat (ScriptWriter, CoverGenerator).
-    Промпты: детский тон, безопасность, наши персонажи по описанию (библия персонажей).
+    Промпты: детский тон, безопасность, наши персонажи по описанию из docs/characters.md.
     Готово, когда: реальный вызов даёт сценарий; пустой ответ → domain.ErrEmptyAIResult.
 14. feat/moderate — preview + callback + usecase/moderate (Approve/Reject/Retry).
     В превью — детский чек-лист: возрастная маркировка, факты, тон, свой визуал.
