@@ -24,14 +24,26 @@ func TestNewScript(t *testing.T) {
 	if _, err := NewScript(nil); !errors.Is(err, ErrEmptyAIResult) {
 		t.Fatalf("ждали ErrEmptyAIResult, получили: %v", err)
 	}
-	bad := []Scene{{No: 1, Text: "а"}, {No: 3, Text: "б"}}
+	bad := []Scene{{No: 1, Text: "а", Keyword: "небо"}, {No: 3, Text: "б", Keyword: "свет"}}
 	if _, err := NewScript(bad); !errors.Is(err, ErrBadScript) {
 		t.Fatalf("ждали ErrBadScript, получили: %v", err)
 	}
-	good := []Scene{{No: 1, Text: "а"}, {No: 2, Text: "б"}}
+	good := []Scene{{No: 1, Text: "а", Keyword: "небо"}, {No: 2, Text: "б", Keyword: "свет"}}
 	s, err := NewScript(good)
 	if err != nil || len(s.Scenes) != 2 {
 		t.Fatalf("s = %+v, err = %v", s, err)
+	}
+}
+
+// TestScriptNeedsKeyword: сцена без ключевого слова — ErrBadScript, и такой ошибке нужен ретрай.
+func TestScriptNeedsKeyword(t *testing.T) {
+	noKeyword := []Scene{{No: 1, Text: "а", Keyword: "   "}}
+	_, err := NewScript(noKeyword)
+	if !errors.Is(err, ErrBadScript) {
+		t.Fatalf("ждали ErrBadScript, получили: %v", err)
+	}
+	if !IsRetryable(err) {
+		t.Fatal("сцена без ключевого слова должна быть retryable — запрос к ИИ повторим")
 	}
 }
 

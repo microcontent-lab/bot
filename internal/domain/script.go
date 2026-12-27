@@ -1,38 +1,47 @@
 package domain
 
-// СЛОЙ: domain (ядро). ЗАДАЧА: шаг 7 (feat/domain).
-// ОТВЕТСТВЕННОСТЬ: сюжет Script со сценами и наши персонажи Character.
-// МОЖНО ИМПОРТИРОВАТЬ: только stdlib (fmt).
+// СЛОЙ: domain (ядро). ЗАДАЧА: шаг 7 (feat/domain), поля дополнены в feat/domain-fields.
+// ОТВЕТСТВЕННОСТЬ: сюжет Script со сценами (текст + ключевое слово) и наши персонажи Character.
+// МОЖНО ИМПОРТИРОВАТЬ: только stdlib (fmt, strings).
 // НЕЛЬЗЯ: импортировать internal/ и внешние пакеты.
 // ГОТОВО, КОГДА: Script проверяет структуру сцен, Character описывает карточку персонажа.
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-// Scene — одна сцена сюжета: что происходит и что нарисовать.
+// Scene — одна сцена истории: что происходит и какое слово показать крупно.
 type Scene struct {
-	No     int         // номер по порядку: начинается с 1, без пропусков
-	Text   string      // что происходит (текст озвучки и карточки)
-	Visual ImagePrompt // что нарисовать к сцене
+	No      int         // номер по порядку: начинается с 1, без пропусков
+	Text    string      // что происходит: фраза для озвучки
+	Keyword string      // ключевое слово: крупным текстом на экране
+	Visual  ImagePrompt // что нарисовать к сцене
 }
 
-// Script — сюжет целиком: упорядоченные сцены с нашими персонажами.
+// Script — история целиком: упорядоченные сцены.
 type Script struct {
 	Scenes []Scene
 }
 
-// NewScript собирает сюжет и проверяет: сцены есть, нумерация с 1 без пропусков, тексты не пустые.
+// NewScript собирает историю и проверяет: сцены есть, нумерация с 1 без пропусков,
+// у каждой сцены есть текст и ключевое слово.
 func NewScript(scenes []Scene) (Script, error) {
 	if len(scenes) == 0 {
-		return Script{}, NewValidation("сюжет без сцен", ErrEmptyAIResult)
+		return Script{}, NewValidation("история без сцен", ErrEmptyAIResult)
 	}
 	for i, s := range scenes {
 		if s.No != i+1 {
 			return Script{}, NewValidation(
 				fmt.Sprintf("сцена %d: номер %d", i+1, s.No), ErrBadScript)
 		}
-		if s.Text == "" {
+		if strings.TrimSpace(s.Text) == "" {
 			return Script{}, NewValidation(
 				fmt.Sprintf("сцена %d без текста", i+1), ErrEmptyAIResult)
+		}
+		if strings.TrimSpace(s.Keyword) == "" {
+			return Script{}, NewValidation(
+				fmt.Sprintf("сцена %d без ключевого слова", i+1), ErrBadScript)
 		}
 	}
 	return Script{Scenes: scenes}, nil
