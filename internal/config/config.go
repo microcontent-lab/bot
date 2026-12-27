@@ -1,8 +1,8 @@
 package config
 
-// СЛОЙ: config. ЗАДАЧА: шаг 5.
+// СЛОЙ: config. ЗАДАЧА: шаг 5; шаг 11 добавил ID админа Telegram.
 // ОТВЕТСТВЕННОСТЬ: чтение .env и окружения, валидация обязательных значений, ProxyURL по адаптерам (Telegram/YouTube).
-// МОЖНО ИМПОРТИРОВАТЬ: bufio, fmt, os, strings.
+// МОЖНО ИМПОРТИРОВАТЬ: bufio, fmt, os, strconv, strings.
 // НЕЛЬЗЯ: импортировать domain/usecase/adapter.
 // ГОТОВО, КОГДА: отсутствие обязательного ключа даёт понятную ошибку на старте.
 
@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -32,9 +33,10 @@ type MinIO struct {
 	Bucket    string
 }
 
-// Telegram — токен админ-бота и необязательный прокси.
+// Telegram — токен админ-бота, числовой ID админа и необязательный прокси.
 type Telegram struct {
 	Token    string
+	AdminID  int64 // числовой ID админа в Telegram; 0 — не задан, тогда бот никого не считает админом
 	ProxyURL string
 }
 
@@ -53,6 +55,10 @@ func Load() (*Config, error) {
 	if err := readEnv(".env"); err != nil {
 		return nil, err
 	}
+	adminID, err := parseID("TELEGRAM_ADMIN_ID")
+	if err != nil {
+		return nil, err
+	}
 	c := &Config{
 		DatabaseDSN: os.Getenv("DATABASE_DSN"),
 		RedisAddr:   os.Getenv("REDIS_ADDR"),
@@ -65,6 +71,7 @@ func Load() (*Config, error) {
 		},
 		Telegram: Telegram{
 			Token:    os.Getenv("TELEGRAM_TOKEN"),
+			AdminID:  adminID,
 			ProxyURL: os.Getenv("TELEGRAM_PROXY_URL"),
 		},
 		YouTube:  YouTube{ProxyURL: os.Getenv("YOUTUBE_PROXY_URL")},
@@ -144,4 +151,17 @@ func orDefault(val, def string) string {
 		return def
 	}
 	return val
+}
+
+// parseID читает неотрицательное целое из переменной: пустая даёт 0, мусор — понятную ошибку.
+func parseID(name string) (int64, error) {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return 0, nil
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id < 0 {
+		return 0, fmt.Errorf("переменная %s должна быть целым числом, получено %q", name, raw)
+	}
+	return id, nil
 }

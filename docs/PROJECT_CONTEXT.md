@@ -78,6 +78,6 @@ summarizing = «пишем сценарий истории».
   каркасы delivery, тесты.
 
 ## Текущий статус
-Шаги 1–10 сделаны: репо+защита, go.mod+cmd, скелет, docs, config+logx,
-infra (compose+Makefile), домен, порты, хранилище, очередь и воркер.
-Дальше — шаги 11–17 из docs/BACKLOG.md. Следующий: 11 feat/ingest.
+Шаги 1–11 сделаны: репо+защита, go.mod+cmd, скелет, docs, config+logx,
+infra (compose+Makefile), домен, порты, хранилище, очередь и воркер, приём заданий (/add).
+Дальше — шаги 12–17 из docs/BACKLOG.md. Следующий: 12 feat/fetch.

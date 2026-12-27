@@ -19,6 +19,9 @@ type ItemRepository interface {
 	Save(ctx context.Context, item *domain.Item) error
 	// ByID возвращает карточку по ID; если нет — domain.ErrNotFound.
 	ByID(ctx context.Context, id int64) (*domain.Item, error)
+	// BySourceURL возвращает карточку по ссылке-источнику; если нет — domain.ErrNotFound.
+	// Нужен, чтобы одна и та же статья не заводила две карточки.
+	BySourceURL(ctx context.Context, link string) (*domain.Item, error)
 }
 
 // AssetRepository — файлы-детали карточки (обложка, карточки, аудио, видео).
