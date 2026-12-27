@@ -87,6 +87,41 @@ func TestIngestDup(t *testing.T) {
 	}
 }
 
+// TestNormURL: таблица нормализации — метки перехода и якорь убираются, остальные параметры остаются.
+func TestNormURL(t *testing.T) {
+	cases := []struct{ raw, want string }{
+		{" HTTPS://Habr.com/ru/articles/1/#top ", "https://habr.com/ru/articles/1/"},
+		{"https://habr.com/ru/articles/1/?utm_source=telegram&UTM_medium=social", "https://habr.com/ru/articles/1/"},
+		{"https://habr.com/x?page=2&utm_campaign=week", "https://habr.com/x?page=2"},
+		{"https://habr.com/x?b=2&a=1", "https://habr.com/x?a=1&b=2"},
+	}
+	for _, c := range cases {
+		got, err := normURL(c.raw)
+		if err != nil || got != c.want {
+			t.Fatalf("normURL(%q) = %q, ошибка %v; ждали %q", c.raw, got, err, c.want)
+		}
+	}
+}
+
+// TestIngestDupTrackingLink: ссылка с метками перехода — дубль чистой ссылки, вторая карточка не заводится.
+func TestIngestDupTrackingLink(t *testing.T) {
+	ctx := context.Background()
+	items, tasks := newFakeItems(), &fakeTasks{}
+	uc := New(Deps{Items: items, Tasks: tasks})
+
+	first, _, err := uc.Ingest(ctx, link)
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	second, dup, err := uc.Ingest(ctx, link+"?utm_source=telegram&utm_medium=social")
+	if err != nil || !dup || second != first {
+		t.Fatalf("id=%d dup=%v err=%v; ждали ту же карточку %d с dup=true", second, dup, err, first)
+	}
+	if len(items.saved) != 1 {
+		t.Fatalf("ссылка с меткой завела вторую карточку: их %d", len(items.saved))
+	}
+}
+
 // TestIngestQueueDown: карточка сохранилась, очередь отказала — ошибка наружу и карточка остаётся одна;
 // повторный запрос той же ссылки задачу доставляет, не создавая вторую карточку.
 func TestIngestQueueDown(t *testing.T) {

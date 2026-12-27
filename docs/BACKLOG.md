@@ -42,6 +42,9 @@ PR #16 — Redis на порту 633; PR #17 — README и zap в каноне.
 
 12 feat/fetch — adapter/fetcher (article/habr/wikipedia) + usecase/process.go.
    Готово, когда: по ссылке статья вытягивается, ключевые факты собираются.
+   Здесь же: Process начинает с проверки статуса карточки — двойная задача в очереди безвредна.
+   Здесь же решаем вход «тема текстом»: сейчас /add принимает только ссылку; для темы нужна
+   отдельная ветка без сборщика статей и дедуп по тексту — делать или отказаться.
 13 feat/ai-script — adapter/ai client + gigachat → Script (6–10 сцен, Keyword).
    Готово, когда: реальный вызов даёт Script; пустой ответ → ErrEmptyAIResult.
 14 feat/voice — adapter/ai silero (+ speechkit как запас) → аудио по сценам.
