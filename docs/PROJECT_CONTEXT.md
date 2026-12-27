@@ -22,7 +22,7 @@ AgeRating вернётся при возобновлении направлен�
 
 ## Стек
 - Go 1.27, stdlib в приоритете; новые зависимости — только с согласия владельца.
-- PostgreSQL (pgxpool), Redis + Asynq (очередь), MinIO (медиа), slog (логи).
+- PostgreSQL (pgxpool), Redis + Asynq (очередь), MinIO (медиа), zap (логи).
 - Приоритет 1 (первый блок): Silero (локально) + SpeechKit как запас — озвучка;
   ffmpeg — крупные субтитры + CC0-фон + аудио → mp4.
 - AI-текст: GigaChat; запас Qwen/DeepSeek через RU-агрегатор.
@@ -78,6 +78,6 @@ summarizing = «пишем сценарий истории».
   каркасы delivery, тесты.
 
 ## Текущий статус
-Шаги 1–7 сделаны: репо+защита, go.mod+cmd, скелет, docs, config+logx,
-infra (compose+Makefile), домен (PR #10 в main). Дальше — канонические шаги
-8–17 из docs/BACKLOG.md. Следующий: 8 feat/ports.
+Шаги 1–10 сделаны: репо+защита, go.mod+cmd, скелет, docs, config+logx,
+infra (compose+Makefile), домен, порты, хранилище, очередь и воркер.
+Дальше — шаги 11–17 из docs/BACKLOG.md. Следующий: 11 feat/ingest.

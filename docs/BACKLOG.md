@@ -22,9 +22,14 @@ CC0-фон + голос) → премодерация кнопками → пу�
 6 infra: compose (Postgres/Redis/MinIO/asynqmon) + Makefile. (PR #6)
 7 домен: сущности, статусы-светофор, ошибки-сентинелы, IsRetryable,
   табличный тест всех 121 пары переходов. (PR #10)
+8 порты: 14 интерфейсов в usecase/interface.go + Usecase/New. (PR #12)
+9 хранилище: пул, миграции (вшитые, с замком), item_repo, команда bot migrate. (PR #14)
+10 очередь: постановщик и исполнитель asynq, задача process, обработчик с ретраями,
+   сборка воркера. (PR #15)
 
-Уход за репо (вне шагов): PR #7–#9 — шпаргалка make, .idea в gitignore,
-чистка следов промтов.
+Уход за репо (вне шагов): PR #7–#9 — шпаргалка make, .idea в gitignore, чистка
+следов промтов; PR #11 — канон плана; PR #13 — поля домена (Scene.Keyword,
+Article.Body/License/Language) и исправление ретрая брака ИИ в IsRetryable.
 
 ## ОЧЕРЕДЬ
 
@@ -32,12 +37,6 @@ CC0-фон + голос) → премодерация кнопками → пу�
 разбор + табличные тесты + 3 контрольных вопроса + одна осмысленная правка
 владельца; см. PROJECT_CONTEXT.md «Правила работы».
 
-8  feat/ports — usecase/interface.go (14 портов) + usecase.go (Usecase + New).
-   Готово, когда: New принимает все порты; пакет собирается без реализаций.
-9  feat/storage — postgres: пул + миграции 0001 + item_repo.
-   Готово, когда: migrate up/down работает; ErrNoRows → ErrNotFound; тест на реальном PG.
-10 feat/queue — adapter/queue/asynq + delivery/tasks + сборка cmd/worker.
-   Готово, когда: worker поднимается и берёт задачу из очереди.
 11 feat/ingest — telegram/admin_bot + /add + usecase/ingest.go.
    Готово, когда: /add создаёт Item и ставит задачу; пустой ввод отклоняется;
    дубль не создаёт второй Item.
