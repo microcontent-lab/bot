@@ -1,8 +1,87 @@
 package postgres
 
-// СЛОЙ: storage. ЗАДАЧА: шаг 8.
-// ОТВЕТСТВЕННОСТЬ: ItemRepository — Save/Get/List по таблице items.
-// РЕАЛИЗУЕТ ПОРТ: ItemRepository.
-// МОЖНО ИМПОРТИРОВАТЬ: pgx, internal/domain.
+// СЛОЙ: storage. ЗАДАЧА: шаг 9 (feat/storage).
+// ОТВЕТСТВЕННОСТЬ: ItemRepository — хранение карточек в таблице items.
+// РЕАЛИЗУЕТ ПОРТ: ItemRepository (usecase/interface.go).
+// МОЖНО ИМПОРТИРОВАТЬ: context, errors, fmt, pgx, pgxpool, internal/domain.
 // НЕЛЬЗЯ: импортировать usecase.
-// ГОТОВО, КОГДА: sql.ErrNoRows маппится в domain.ErrNotFound.
+// ГОТОВО, КОГДА: отсутствующая карточка даёт domain.ErrNotFound; ошибки базы можно повторить (UpstreamError).
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/microcontent-lab/bot/internal/domain"
+)
+
+// Items хранит карточки заданий в Postgres.
+type Items struct {
+	pool *pgxpool.Pool
+}
+
+// NewItems собирает хранилище карточек поверх пула соединений.
+func NewItems(pool *pgxpool.Pool) *Items {
+	return &Items{pool: pool}
+}
+
+// itemColumns — колонки карточки в одном порядке для записи и чтения.
+const itemColumns = `question, source_url, status, created_at, updated_at`
+
+// Save создаёт карточку и прописывает ей ID; карточку с ID обновляет.
+// Обновление несуществующей карточки — domain.ErrNotFound.
+func (r *Items) Save(ctx context.Context, item *domain.Item) error {
+	if item.ID == 0 {
+		return r.insert(ctx, item)
+	}
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE items SET question = $1, source_url = $2, status = $3, updated_at = $4
+		WHERE id = $5`,
+		item.Question.Text, item.SourceURL, item.Status, item.UpdatedAt, item.ID)
+	if err != nil {
+		return fail("обновить карточку", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("карточка %d: %w", item.ID, domain.ErrNotFound)
+	}
+	return nil
+}
+
+// insert записывает новую карточку и заполняет item.ID.
+func (r *Items) insert(ctx context.Context, item *domain.Item) error {
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO items (`+itemColumns+`)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id`,
+		item.Question.Text, item.SourceURL, item.Status, item.CreatedAt, item.UpdatedAt,
+	).Scan(&item.ID)
+	if err != nil {
+		return fail("создать карточку", err)
+	}
+	return nil
+}
+
+// ByID возвращает карточку по ID; такой нет — domain.ErrNotFound.
+func (r *Items) ByID(ctx context.Context, id int64) (*domain.Item, error) {
+	var item domain.Item
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, `+itemColumns+`
+		FROM items WHERE id = $1`, id,
+	).Scan(&item.ID, &item.Question.Text, &item.SourceURL, &item.Status,
+		&item.CreatedAt, &item.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("карточка %d: %w", id, domain.ErrNotFound)
+	}
+	if err != nil {
+		return nil, fail("прочитать карточку", err)
+	}
+	return &item, nil
+}
+
+// fail заворачивает ошибку базы в UpstreamError: база — внешний сервис, попытку можно повторить.
+func fail(what string, err error) error {
+	return domain.NewUpstream("postgres", fmt.Errorf("не могу %s: %w", what, err))
+}

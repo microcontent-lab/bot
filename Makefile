@@ -1,16 +1,17 @@
 # Шпаргалка команд проекта. Запускать из корня: make <команда>.
 # На Windows make может не стоять: тогда выполняй команду в скобках из help вручную.
 
-.PHONY: help up down logs test lint migrate migrate-down run-bot run-worker
+.PHONY: help up down logs test test-storage lint migrate migrate-down run-bot run-worker
 
 help:
 	@echo "make up           поднять Postgres, Redis, MinIO, asynqmon  (docker compose up -d --wait)"
 	@echo "make down         остановить их, данные останутся в томах   (docker compose down)"
 	@echo "make logs         логи инфраструктуры                       (docker compose logs -f --tail=100)"
 	@echo "make test         тесты с детектором гонок                  (go test -race ./...)"
+	@echo "make test-storage тесты хранилища на настоящем Postgres    (сначала make up)"
 	@echo "make lint         проверка кода                             (go vet ./... && golangci-lint run)"
-	@echo "make migrate      применить миграцию 0001 к Postgres"
-	@echo "make migrate-down откатить миграцию 0001"
+	@echo "make migrate      применить миграции базы                   (go run ./cmd/bot migrate up)"
+	@echo "make migrate-down откатить последнюю миграцию              (go run ./cmd/bot migrate down)"
 	@echo "make run-bot      запустить процесс админ-бота              (go run ./cmd/bot)"
 	@echo "make run-worker   запустить процесс воркера задач           (go run ./cmd/worker)"
 
@@ -26,17 +27,23 @@ logs:
 test:
 	go test -race ./...
 
+# Тесты хранилища на настоящем Postgres из compose. Данные разработки не трогаются:
+# тесты пересоздают свою схему bot_test. Без переменной эти тесты просто пропускаются.
+test-storage: export TEST_DATABASE_DSN = postgres://bot:bot@localhost:5432/bot?sslmode=disable
+test-storage:
+	go test -race ./internal/storage/postgres/
+
 lint:
 	go vet ./...
 	golangci-lint run
 
-# Миграция подаётся на вход psql потоком, а не путём: /migrations/... Git Bash
-# превращает в D:/Git/..., и psql внутри контейнера такой файл не находит.
+# Миграции применяет сама программа: файлы вшиты в неё, а таблица schema_migrations
+# помнит, что уже применено. Откатить больше одной: go run ./cmd/bot migrate down 2
 migrate:
-	docker compose exec -T postgres psql -U bot -d bot -v ON_ERROR_STOP=1 < migrations/0001_init.up.sql
+	go run ./cmd/bot migrate up
 
 migrate-down:
-	docker compose exec -T postgres psql -U bot -d bot -v ON_ERROR_STOP=1 < migrations/0001_init.down.sql
+	go run ./cmd/bot migrate down
 
 run-bot:
 	go run ./cmd/bot
