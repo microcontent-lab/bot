@@ -55,6 +55,6 @@ run-worker:
 # Тесты очереди на настоящем Redis из compose. Каждый запуск слушает свою очередь,
 # рабочую очередь не трогает. Без переменной эти тесты просто пропускаются.
 .PHONY: test-queue
-test-queue: export TEST_REDIS_ADDR = localhost:6379
+test-queue: export TEST_REDIS_ADDR = localhost:633
 test-queue:
 	go test -race ./internal/adapter/queue/asynq/
