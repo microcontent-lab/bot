@@ -66,14 +66,24 @@ func (r *Items) insert(ctx context.Context, item *domain.Item) error {
 
 // ByID возвращает карточку по ID; такой нет — domain.ErrNotFound.
 func (r *Items) ByID(ctx context.Context, id int64) (*domain.Item, error) {
+	return r.one(ctx, "FROM items WHERE id = $1", id, fmt.Sprintf("карточка %d", id))
+}
+
+// BySourceURL возвращает карточку по ссылке-источнику; такой нет — domain.ErrNotFound.
+func (r *Items) BySourceURL(ctx context.Context, link string) (*domain.Item, error) {
+	return r.one(ctx, "FROM items WHERE source_url = $1", link, "карточка со ссылкой "+link)
+}
+
+// one читает одну карточку: tail — хвост запроса с одним аргументом arg, what — имя карточки для ошибки.
+func (r *Items) one(ctx context.Context, tail string, arg any, what string) (*domain.Item, error) {
 	var item domain.Item
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, `+itemColumns+`
-		FROM items WHERE id = $1`, id,
+		`+tail, arg,
 	).Scan(&item.ID, &item.Question.Text, &item.SourceURL, &item.Status,
 		&item.CreatedAt, &item.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("карточка %d: %w", id, domain.ErrNotFound)
+		return nil, fmt.Errorf("%s: %w", what, domain.ErrNotFound)
 	}
 	if err != nil {
 		return nil, fail("прочитать карточку", err)

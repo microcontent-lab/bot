@@ -168,3 +168,27 @@ func TestItemsDeadDB(t *testing.T) {
 		t.Fatal("ошибка базы должна быть retryable")
 	}
 }
+
+// TestItemsBySourceURL: карточка находится по ссылке-источнику; чужой ссылки нет — ErrNotFound.
+func TestItemsBySourceURL(t *testing.T) {
+	ctx := context.Background()
+	items := NewItems(migrated(t))
+
+	const link = "https://habr.com/ru/articles/1/"
+	item, err := domain.NewItem(domain.Question{Text: link})
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	item.SourceURL = link
+	if err := items.Save(ctx, item); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+
+	got, err := items.BySourceURL(ctx, link)
+	if err != nil || got.ID != item.ID {
+		t.Fatalf("по ссылке нашли %+v, ошибка: %v", got, err)
+	}
+	if _, err := items.BySourceURL(ctx, "https://habr.com/ru/articles/2/"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("ждали ErrNotFound по чужой ссылке, получили: %v", err)
+	}
+}

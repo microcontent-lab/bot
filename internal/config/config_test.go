@@ -64,6 +64,28 @@ func TestLoadOK(t *testing.T) {
 	}
 }
 
+// TestLoadAdminID: ID админа читается числом; пустая переменная даёт 0; мусор — ошибка с именем переменной.
+func TestLoadAdminID(t *testing.T) {
+	setAll(t, "")
+	for raw, want := range map[string]int64{"": 0, "123456789": 123456789} {
+		t.Setenv("TELEGRAM_ADMIN_ID", raw)
+		c, err := Load()
+		if err != nil {
+			t.Fatalf("TELEGRAM_ADMIN_ID=%q: не ждал ошибку: %v", raw, err)
+		}
+		if c.Telegram.AdminID != want {
+			t.Fatalf("TELEGRAM_ADMIN_ID=%q: прочитали %d, ждали %d", raw, c.Telegram.AdminID, want)
+		}
+	}
+	for _, raw := range []string{"@username", "-5", "12.5"} {
+		t.Setenv("TELEGRAM_ADMIN_ID", raw)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "TELEGRAM_ADMIN_ID") {
+			t.Fatalf("TELEGRAM_ADMIN_ID=%q: ждал ошибку с именем переменной, получили: %v", raw, err)
+		}
+	}
+}
+
 // TestCutLine: разбор строк .env — комментарии, пустые, кавычки, пробелы.
 func TestCutLine(t *testing.T) {
 	cases := []struct {
