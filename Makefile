@@ -14,6 +14,7 @@ help:
 	@echo "make migrate-down откатить последнюю миграцию              (go run ./cmd/bot migrate down)"
 	@echo "make run-bot      запустить процесс админ-бота              (go run ./cmd/bot)"
 	@echo "make run-worker   запустить процесс воркера задач           (go run ./cmd/worker)"
+	@echo "make test-queue   тесты очереди на настоящем Redis          (сначала make up)"
 
 up:
 	docker compose up -d --wait
@@ -50,3 +51,10 @@ run-bot:
 
 run-worker:
 	go run ./cmd/worker
+
+# Тесты очереди на настоящем Redis из compose. Каждый запуск слушает свою очередь,
+# рабочую очередь не трогает. Без переменной эти тесты просто пропускаются.
+.PHONY: test-queue
+test-queue: export TEST_REDIS_ADDR = localhost:6379
+test-queue:
+	go test -race ./internal/adapter/queue/asynq/
