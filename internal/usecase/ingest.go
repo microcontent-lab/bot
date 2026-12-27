@@ -57,8 +57,13 @@ func (u *Usecase) requeue(ctx context.Context, item *domain.Item) error {
 	return u.Tasks.EnqueueProcess(ctx, item.ID)
 }
 
-// normURL проверяет, что это http(s)-ссылка, и приводит её к одному виду — так
-// «HTTPS://Habr.com/x/#top» и «https://habr.com/x» считаются одной и той же статьёй.
+// trackingPrefix — метки перехода в ссылке (utm_source и родственные): на статью не влияют,
+// а без чистки «статья?utm_source=telegram» считалась бы отдельной от «статья».
+const trackingPrefix = "utm_"
+
+// normURL проверяет, что это http(s)-ссылка, и приводит её к одному виду: хост в нижнем
+// регистре, без #якоря, без меток перехода, остальные параметры по алфавиту. Так
+// «HTTPS://Habr.com/x/?utm_source=tg#top» и «https://habr.com/x/» — одна и та же статья.
 func normURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
@@ -67,5 +72,12 @@ func normURL(raw string) (string, error) {
 	}
 	u.Host = strings.ToLower(u.Host)
 	u.Fragment = ""
+	q := u.Query()
+	for key := range q {
+		if strings.HasPrefix(strings.ToLower(key), trackingPrefix) {
+			q.Del(key)
+		}
+	}
+	u.RawQuery = q.Encode() // пустой набор кодируется пустой строкой
 	return u.String(), nil
 }
