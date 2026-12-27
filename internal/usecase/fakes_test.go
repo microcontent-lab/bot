@@ -1,6 +1,6 @@
 package usecase
 
-// Ingest на фейковых портах: ссылка, мусор, дубль, отказ очереди. Без базы и Redis.
+// Фейковые порты для тестов ядра без базы, сети и Telegram.
 
 import (
 	"context"
@@ -12,13 +12,14 @@ import (
 // fakeItems — хранилище карточек в памяти.
 type fakeItems struct {
 	byURL map[string]*domain.Item
+	byID  map[int64]*domain.Item
 	saved []*domain.Item
-	err   error // если задана, поиск по ссылке падает этой ошибкой
+	err   error // если задана, любой поиск падает этой ошибкой
 }
 
 // newFakeItems даёт пустое хранилище.
 func newFakeItems() *fakeItems {
-	return &fakeItems{byURL: map[string]*domain.Item{}}
+	return &fakeItems{byURL: map[string]*domain.Item{}, byID: map[int64]*domain.Item{}}
 }
 
 // Save подкладывает ID и запоминает карточку.
@@ -29,15 +30,23 @@ func (f *fakeItems) Save(_ context.Context, item *domain.Item) error {
 	cp := *item
 	f.saved = append(f.saved, &cp)
 	f.byURL[item.SourceURL] = &cp
+	f.byID[item.ID] = &cp
 	return nil
 }
 
-// ByID требуется порту; в этих тестах не вызывается.
+// ByID возвращает карточку по ID; такой нет — domain.ErrNotFound.
 func (f *fakeItems) ByID(_ context.Context, id int64) (*domain.Item, error) {
-	return nil, fmt.Errorf("карточка %d: %w", id, domain.ErrNotFound)
+	if f.err != nil {
+		return nil, f.err
+	}
+	item, ok := f.byID[id]
+	if !ok {
+		return nil, fmt.Errorf("карточка %d: %w", id, domain.ErrNotFound)
+	}
+	return item, nil
 }
 
-// BySourceURL ищет карточку по ссылке.
+// BySourceURL ищет карточку по ссылке-источнику.
 func (f *fakeItems) BySourceURL(_ context.Context, link string) (*domain.Item, error) {
 	if f.err != nil {
 		return nil, f.err
@@ -61,5 +70,32 @@ func (f *fakeTasks) EnqueueProcess(_ context.Context, itemID int64) error {
 		return f.fail
 	}
 	f.calls = append(f.calls, itemID)
+	return nil
+}
+
+// fakeArticles — сборщик статей в памяти: помнит ссылки и возвращает заготовку.
+type fakeArticles struct {
+	got []string
+	art domain.Article
+	err error // если задана, сбор падает этой ошибкой
+}
+
+// Fetch помнит ссылку и возвращает статью или заготовленную ошибку.
+func (f *fakeArticles) Fetch(_ context.Context, url string) (domain.Article, error) {
+	f.got = append(f.got, url)
+	if f.err != nil {
+		return domain.Article{}, f.err
+	}
+	return f.art, nil
+}
+
+// fakeAdmin — админ-уведомления в памяти.
+type fakeAdmin struct {
+	texts []string
+}
+
+// Notify запоминает текст сообщения.
+func (f *fakeAdmin) Notify(_ context.Context, text string) error {
+	f.texts = append(f.texts, text)
 	return nil
 }
