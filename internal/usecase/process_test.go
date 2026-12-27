@@ -29,6 +29,7 @@ type box struct {
 	uc       *Usecase
 	items    *fakeItems
 	articles *fakeArticles
+	scripts  *fakeScripts
 	admin    *fakeAdmin
 	card     *domain.Item
 }
@@ -39,13 +40,14 @@ func newBox(t *testing.T, status domain.ItemStatus, article domain.Article, fetc
 	b := &box{
 		items:    newFakeItems(),
 		articles: &fakeArticles{art: article, err: fetchErr},
+		scripts:  &fakeScripts{script: goodScript()},
 		admin:    &fakeAdmin{},
 	}
 	b.card = makeItem(t, status)
 	if err := b.items.Save(context.Background(), b.card); err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
-	b.uc = New(Deps{Items: b.items, Articles: b.articles, Admin: b.admin})
+	b.uc = New(Deps{Items: b.items, Articles: b.articles, Scripts: b.scripts, Admin: b.admin})
 	return b
 }
 
@@ -54,8 +56,21 @@ func goodArticle() domain.Article {
 	return domain.Article{SourceURL: src, Title: "Как работает холодильник", Body: "Текст статьи.", License: "author", Language: "ru"}
 }
 
-// TestProcessNew: новая карточка переходит в extracting, статья собирается по её ссылке,
-// заголовок становится текстом карточки, админу не пишем.
+// goodScript — история из шести сцен, которую «пишет» фейковый сценарист.
+func goodScript() domain.Script {
+	scenes := make([]domain.Scene, 6)
+	for i := range scenes {
+		scenes[i] = domain.Scene{No: i + 1, Text: "фраза", Keyword: "слово"}
+	}
+	script, err := domain.NewScript(scenes)
+	if err != nil {
+		panic(err) // тестовая заготовка обязана быть валидной
+	}
+	return script
+}
+
+// TestProcessNew: новая карточка проходит сбор статьи и сценарий: статус summarizing,
+// заголовок в тексте, сценарий записан в карточку, админу не пишем.
 func TestProcessNew(t *testing.T) {
 	b := newBox(t, domain.StatusNew, goodArticle(), nil)
 
@@ -66,14 +81,20 @@ func TestProcessNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
-	if got.Status != domain.StatusExtracting {
-		t.Fatalf("статус %s, ждали extracting", got.Status)
+	if got.Status != domain.StatusSummarizing {
+		t.Fatalf("статус %s, ждали summarizing", got.Status)
 	}
 	if got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("текст карточки %q, ждали заголовок статьи", got.Question.Text)
 	}
+	if got.Script == nil || len(got.Script.Scenes) != 6 {
+		t.Fatalf("сценарий не записан в карточку: %+v", got.Script)
+	}
 	if len(b.articles.got) != 1 || b.articles.got[0] != src {
-		t.Fatalf("сборщика звали по ссылкам %v, ждали одну %q", b.articles.got, src)
+		t.Fatalf("сборщика звали не по ссылке карточки: %v", b.articles.got)
+	}
+	if len(b.scripts.got) != 1 || b.scripts.got[0].Title != "Как работает холодильник" {
+		t.Fatalf("сценаристу ушла не та статья: %+v", b.scripts.got)
 	}
 	if len(b.admin.texts) != 0 {
 		t.Fatalf("админу писали зря: %v", b.admin.texts)
@@ -197,8 +218,56 @@ func TestProcessMissing(t *testing.T) {
 	}
 }
 
-// TestProcessDoubleTask: двойная задача по карточке в рабочей зоне безопасна —
-// статья собирается снова и карточка остаётся целой.
+// TestProcessScriptRetryable: ИИ ответил браком — очередь повторит; карточка остаётся
+// в summarizing и не помечается failed.
+func TestProcessScriptRetryable(t *testing.T) {
+	aiFlaked := domain.NewValidation("GigaChat вернул 4 сцены, нужно 6–10", domain.ErrBadScript)
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.scripts.err = aiFlaked
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, domain.ErrBadScript) {
+		t.Fatalf("ждали брак сценария, получили: %v", err)
+	}
+	if !domain.IsRetryable(err) {
+		t.Fatal("брак ИИ должен быть retryable")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusSummarizing {
+		t.Fatalf("статус %s, ждали summarizing: сценарий повторим", got.Status)
+	}
+	if got.Script != nil {
+		t.Fatal("битый сценарий не должен был записаться")
+	}
+	if len(b.admin.texts) != 0 {
+		t.Fatal("на повторяемый брак ИИ админу писать не нужно")
+	}
+}
+
+// TestProcessScriptPermanent: ключ ИИ не принят — карточка в failed, админ предупреждён.
+func TestProcessScriptPermanent(t *testing.T) {
+	badKey := domain.NewValidation("GigaChat не принял авторизационный ключ (HTTP 401)", nil)
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.scripts.err = badKey
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, badKey) {
+		t.Fatalf("ждали исходную ошибку, получили: %v", err)
+	}
+	if domain.IsRetryable(err) {
+		t.Fatal("битый ключ не ретраится")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusFailed {
+		t.Fatalf("статус %s, ждали failed", got.Status)
+	}
+	if len(b.admin.texts) != 1 {
+		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
+	}
+}
+
+// TestProcessDoubleTask: двойная задача по карточке безопасна — обе проходят конвейер,
+// карточка остаётся целой в summarizing с одним сценарием.
 func TestProcessDoubleTask(t *testing.T) {
 	b := newBox(t, domain.StatusNew, goodArticle(), nil)
 	ctx := context.Background()
@@ -210,10 +279,13 @@ func TestProcessDoubleTask(t *testing.T) {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
 	got, _ := b.items.ByID(ctx, b.card.ID)
-	if got.Status != domain.StatusExtracting || got.Question.Text != "Как работает холодильник" {
+	if got.Status != domain.StatusSummarizing || got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("после двойной задачи карточка: статус %s, текст %q", got.Status, got.Question.Text)
 	}
-	if len(b.articles.got) != 2 {
-		t.Fatalf("сборщика звали %d раз, ждали 2 — обе задачи отработали", len(b.articles.got))
+	if got.Script == nil || len(got.Script.Scenes) != 6 {
+		t.Fatalf("сценарий не записан: %+v", got.Script)
+	}
+	if len(b.scripts.got) != 2 {
+		t.Fatalf("сценариста звали %d раз, ждали 2 — обе задачи отработали", len(b.scripts.got))
 	}
 }

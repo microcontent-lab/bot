@@ -9,9 +9,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"go.uber.org/zap"
 
+	"github.com/microcontent-lab/bot/internal/adapter/ai"
 	"github.com/microcontent-lab/bot/internal/adapter/fetcher"
 	queue "github.com/microcontent-lab/bot/internal/adapter/queue/asynq"
 	"github.com/microcontent-lab/bot/internal/config"
@@ -45,6 +47,20 @@ func main() {
 		log.Fatal("не могу настроить сборщик статей", zap.Error(err))
 	}
 
+	// Сценарист GigaChat: у ИИ свои таймауты — генерация не мгновенная.
+	aiClient, err := ai.NewClient(90 * time.Second)
+	if err != nil {
+		log.Fatal("не могу настроить клиент GigaChat", zap.Error(err))
+	}
+	if cfg.GigaChat.Key == "" {
+		log.Warn("GIGACHAT_KEY пуст — сценарии писать нечем, карточки будут падать на этапе сценария")
+	}
+	scope := cfg.GigaChat.Scope
+	if scope == "" {
+		scope = ai.DefaultScope
+	}
+	scripts := ai.NewGigaChat(cfg.GigaChat.Key, scope, aiClient)
+
 	// Сообщения админу летят тем же ботом Telegram; без назначенного админа — просто не летят.
 	var admin usecase.AdminNotifier
 	if cfg.Telegram.AdminID != 0 {
@@ -61,6 +77,7 @@ func main() {
 	uc := usecase.New(usecase.Deps{
 		Items:    postgres.NewItems(pool),
 		Articles: articles,
+		Scripts:  scripts,
 		Admin:    admin,
 	})
 	worker := &tasks.ProcessHandler{Log: log, Process: uc.Process}

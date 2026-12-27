@@ -13,15 +13,15 @@ import (
 
 // Scene — одна сцена истории: что происходит и какое слово показать крупно.
 type Scene struct {
-	No      int         // номер по порядку: начинается с 1, без пропусков
-	Text    string      // что происходит: фраза для озвучки
-	Keyword string      // ключевое слово: крупным текстом на экране
-	Visual  ImagePrompt // что нарисовать к сцене
+	No      int         `json:"no"`      // номер по порядку: начинается с 1, без пропусков
+	Text    string      `json:"text"`    // что происходит: фраза для озвучки
+	Keyword string      `json:"keyword"` // ключевое слово: крупным текстом на экране
+	Visual  ImagePrompt `json:"visual"`  // что нарисовать к сцене
 }
 
 // Script — история целиком: упорядоченные сцены.
 type Script struct {
-	Scenes []Scene
+	Scenes []Scene `json:"scenes"`
 }
 
 // NewScript собирает историю и проверяет: сцены есть, нумерация с 1 без пропусков,

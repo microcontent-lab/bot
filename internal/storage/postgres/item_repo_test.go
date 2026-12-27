@@ -169,6 +169,44 @@ func TestItemsDeadDB(t *testing.T) {
 	}
 }
 
+// TestItemsScriptRoundtrip: сценарий записывается в карточку и читается обратно без потерь.
+func TestItemsScriptRoundtrip(t *testing.T) {
+	ctx := context.Background()
+	items := NewItems(migrated(t))
+
+	item, err := domain.NewItem(domain.Question{Text: "сценарий"})
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if err := items.Save(ctx, item); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+
+	scenes := []domain.Scene{
+		{No: 1, Text: "Всё началось с вопроса.", Keyword: "вопрос"},
+		{No: 2, Text: "Потом появился ответ.", Keyword: "ответ"},
+	}
+	script, err := domain.NewScript(scenes)
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	item.Script = &script
+	if err := items.Save(ctx, item); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+
+	got, err := items.ByID(ctx, item.ID)
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if got.Script == nil || len(got.Script.Scenes) != 2 {
+		t.Fatalf("сценарий не прочитался: %+v", got.Script)
+	}
+	if got.Script.Scenes[0].Text != "Всё началось с вопроса." || got.Script.Scenes[1].Keyword != "ответ" {
+		t.Fatalf("сценарий читается с потерями: %+v", got.Script.Scenes)
+	}
+}
+
 // TestItemsBySourceURL: карточка находится по ссылке-источнику; чужой ссылки нет — ErrNotFound.
 func TestItemsBySourceURL(t *testing.T) {
 	ctx := context.Background()

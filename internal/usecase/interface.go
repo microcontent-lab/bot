@@ -77,6 +77,13 @@ type Summarizer interface {
 	Summarize(ctx context.Context, article domain.Article) (domain.Summary, error)
 }
 
+// ScriptWriter — сценарист: превращает статью в историю из сцен с ключевыми словами.
+// Новый порт шага 13 (feat/ai-script) — добавлен к каноничным четырнадцати; на подтверждении.
+type ScriptWriter interface {
+	// Write возвращает сценарий по статье: 6–10 сцен, у каждой текст и ключевое слово.
+	Write(ctx context.Context, article domain.Article) (domain.Script, error)
+}
+
 // CoverGenerator — рисует картинку по текстовой подсказке (обложка, карточки).
 type CoverGenerator interface {
 	// Cover рисует картинку; результат — файл в хранилище.

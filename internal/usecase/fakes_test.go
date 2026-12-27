@@ -89,6 +89,22 @@ func (f *fakeArticles) Fetch(_ context.Context, url string) (domain.Article, err
 	return f.art, nil
 }
 
+// fakeScripts — сценарист в памяти: помнит статьи и возвращает заготовку.
+type fakeScripts struct {
+	got    []domain.Article
+	script domain.Script
+	err    error // если задана, сценарий падает этой ошибкой
+}
+
+// Write помнит статью и возвращает сценарий или заготовленную ошибку.
+func (f *fakeScripts) Write(_ context.Context, a domain.Article) (domain.Script, error) {
+	f.got = append(f.got, a)
+	if f.err != nil {
+		return domain.Script{}, f.err
+	}
+	return f.script, nil
+}
+
 // fakeAdmin — админ-уведомления в памяти.
 type fakeAdmin struct {
 	texts []string
