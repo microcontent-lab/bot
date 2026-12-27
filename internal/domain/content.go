@@ -20,10 +20,13 @@ func NewQuestion(text string) (Question, error) {
 	return Question{Text: text}, nil
 }
 
-// Article — источник фактов: статья по ссылке.
+// Article — источник фактов: статья по ссылке (Хабр, Википедия).
 type Article struct {
-	URL   string
-	Title string
+	SourceURL string // откуда взята статья
+	Title     string
+	Body      string // текст статьи
+	License   string // лицензия источника: cc-by-sa (Википедия), авторская (Хабр)
+	Language  string // язык статьи: ru, en
 }
 
 // Summary — выжимка фактов по теме (детский режим: «собрали факты»).

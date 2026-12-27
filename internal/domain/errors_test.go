@@ -24,6 +24,8 @@ func TestIsRetryable(t *testing.T) {
 		{"запрещённый переход", ErrInvalidTransition, false},
 		{"пустой ответ ИИ", ErrEmptyAIResult, true},
 		{"сломанный сюжет", ErrBadScript, true},
+		{"брак ИИ внутри «плохих данных»", NewValidation("сцена 1 без ключевого слова", ErrBadScript), true},
+		{"пустой ответ ИИ внутри «плохих данных»", NewValidation("история без сцен", ErrEmptyAIResult), true},
 		{"истекло время", context.DeadlineExceeded, true},
 		{"нас отменили", context.Canceled, false},
 		{"незнакомая ошибка", errors.New("что-то странное"), false},

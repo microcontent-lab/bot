@@ -65,14 +65,18 @@ func NewValidation(what string, err error) *ValidationError {
 }
 
 // IsRetryable — ЕДИНСТВЕННОЕ правило «повторять ли попытку»; его зовёт delivery/tasks.
+// Порядок проверок важен: нестабильность ИИ смотрим раньше «плохих данных»,
+// иначе брак от ИИ, завёрнутый в ValidationError, никогда не повторится.
 func IsRetryable(err error) bool {
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, context.DeadlineExceeded):
-		return true // внешний сервис не успел — попробуем ещё раз
 	case errors.Is(err, context.Canceled):
 		return false // нас самих отменили — не дёргаемся
+	case errors.Is(err, context.DeadlineExceeded):
+		return true // внешний сервис не успел — попробуем ещё раз
+	case errors.Is(err, ErrEmptyAIResult), errors.Is(err, ErrBadScript):
+		return true // ИИ ответил пустотой или браком — запрос повторим
 	}
 	var up *UpstreamError
 	if errors.As(err, &up) {
@@ -82,7 +86,5 @@ func IsRetryable(err error) bool {
 	if errors.As(err, &ve) {
 		return false // плохие данные — повторение бессмысленно
 	}
-	// Пустой ответ и сломанный сюжет — обычная нестабильность ИИ; остальным
-	// сентинелам повторять нечего.
-	return errors.Is(err, ErrEmptyAIResult) || errors.Is(err, ErrBadScript)
+	return false // незнакомая ошибка — не гадаем, не повторяем
 }
