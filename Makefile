@@ -15,6 +15,7 @@ help:
 	@echo "make run-bot      запустить процесс админ-бота              (go run ./cmd/bot)"
 	@echo "make run-worker   запустить процесс воркера задач           (go run ./cmd/worker)"
 	@echo "make test-queue   тесты очереди на настоящем Redis          (сначала make up)"
+	@echo "make test-blob    тесты склада файлов на настоящем MinIO     (сначала make up)"
 
 up:
 	docker compose up -d --wait
@@ -58,3 +59,12 @@ run-worker:
 test-queue: export TEST_REDIS_ADDR = localhost:633
 test-queue:
 	go test -race ./internal/adapter/queue/asynq/
+
+# Тесты склада файлов на настоящем MinIO из compose. Корзина своя (bot-test),
+# данные разработки не трогаются. Без переменной эти тесты просто пропускаются.
+.PHONY: test-blob
+test-blob: export TEST_MINIO_ENDPOINT = localhost:9000
+test-blob: export TEST_MINIO_ACCESS_KEY = minioadmin
+test-blob: export TEST_MINIO_SECRET_KEY = minioadmin
+test-blob:
+	go test -race ./internal/storage/minio/

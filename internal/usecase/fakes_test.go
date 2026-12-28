@@ -46,7 +46,7 @@ func (f *fakeItems) ByID(_ context.Context, id int64) (*domain.Item, error) {
 	return item, nil
 }
 
-// BySourceURL ищет карточку по ссылке-источнику.
+// BySourceURL ищет карточку по ссылке.
 func (f *fakeItems) BySourceURL(_ context.Context, link string) (*domain.Item, error) {
 	if f.err != nil {
 		return nil, f.err
@@ -103,6 +103,102 @@ func (f *fakeScripts) Write(_ context.Context, a domain.Article) (domain.Script,
 		return domain.Script{}, f.err
 	}
 	return f.script, nil
+}
+
+// fakeVoice — озвучка в памяти: помнит фразы и возвращает заготовку.
+type fakeVoice struct {
+	got []string
+	wav []byte
+	err error // если задана, любая фраза падает этой ошибкой
+}
+
+// Speak помнит фразу и возвращает аудио или заготовленную ошибку.
+func (f *fakeVoice) Speak(_ context.Context, text string) ([]byte, error) {
+	f.got = append(f.got, text)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.wav, nil
+}
+
+// fakeVideo — сборка ролика в памяти: помнит вызовы и возвращает заготовку.
+type fakeVideo struct {
+	calls []videoCall
+	err   error // если задана, рендер падает этой ошибкой
+}
+
+// videoCall — один вызов рендера: фон и адреса аудио по сценам.
+type videoCall struct {
+	bg   string
+	keys []string
+}
+
+// Render помнит вызов и возвращает ключ ролика или заготовленную ошибку.
+func (f *fakeVideo) Render(_ context.Context, _ domain.Script, bgKey string, audioKeys []string) (string, error) {
+	f.calls = append(f.calls, videoCall{bg: bgKey, keys: audioKeys})
+	if f.err != nil {
+		return "", f.err
+	}
+	return fmt.Sprintf("video/%d.mp4", len(f.calls)), nil
+}
+
+// fakeAssets — файлы карточек в памяти: дубль (карточка, вид, номер) обновляет запись.
+type fakeAssets struct {
+	saved []domain.Asset
+}
+
+// Save запоминает файл; повтор той же сцены обновляет запись, как в базе.
+func (f *fakeAssets) Save(_ context.Context, asset *domain.Asset) error {
+	for i, a := range f.saved {
+		if a.ItemID == asset.ItemID && a.Kind == asset.Kind && a.No == asset.No {
+			f.saved[i] = *asset
+			return nil
+		}
+	}
+	f.saved = append(f.saved, *asset)
+	return nil
+}
+
+// ByItem возвращает все файлы карточки.
+func (f *fakeAssets) ByItem(_ context.Context, itemID int64) ([]domain.Asset, error) {
+	var out []domain.Asset
+	for _, a := range f.saved {
+		if a.ItemID == itemID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// fakeBlobs — склад файлов в памяти.
+type fakeBlobs struct {
+	files map[string][]byte
+}
+
+// newFakeBlobs даёт пустой склад.
+func newFakeBlobs() *fakeBlobs {
+	return &fakeBlobs{files: map[string][]byte{}}
+}
+
+// Put запоминает файл под ключом.
+func (f *fakeBlobs) Put(_ context.Context, key string, data []byte, _ string) error {
+	f.files[key] = append([]byte(nil), data...)
+	return nil
+}
+
+// Get возвращает файл по ключу; такого нет — domain.ErrNotFound.
+func (f *fakeBlobs) Get(_ context.Context, key string) ([]byte, error) {
+	data, ok := f.files[key]
+	if !ok {
+		return nil, fmt.Errorf("файл %s: %w", key, domain.ErrNotFound)
+	}
+	return append([]byte(nil), data...), nil
+}
+
+// Remove забывает файл по ключу; отсутствующий ключ не ошибка.
+func (f *fakeBlobs) Remove(_ context.Context, key string) error {
+	delete(f.files, key)
+	return nil
 }
 
 // fakeAdmin — админ-уведомления в памяти.

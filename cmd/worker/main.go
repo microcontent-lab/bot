@@ -1,7 +1,7 @@
 package main
 
 // ФАЙЛ: cmd/worker/main.go
-// СЛОЙ: точка входа процесса worker. ЗАДАЧА: шаг 12 (feat/fetch).
+// СЛОЙ: точка входа процесса worker. ЗАДАЧА: шаги 12–14 (fetch → сценарий → озвучка).
 // ОТВЕТСТВЕННОСТЬ: собрать зависимости и запустить потребителя задач Asynq.
 // НЕЛЬЗЯ: писать здесь бизнес-логику — она живёт в internal/usecase.
 
@@ -15,11 +15,14 @@ import (
 
 	"github.com/microcontent-lab/bot/internal/adapter/ai"
 	"github.com/microcontent-lab/bot/internal/adapter/fetcher"
+	"github.com/microcontent-lab/bot/internal/adapter/media"
 	queue "github.com/microcontent-lab/bot/internal/adapter/queue/asynq"
 	"github.com/microcontent-lab/bot/internal/config"
 	"github.com/microcontent-lab/bot/internal/delivery/tasks"
 	"github.com/microcontent-lab/bot/internal/delivery/telegram"
+	"github.com/microcontent-lab/bot/internal/pkg/httpx"
 	"github.com/microcontent-lab/bot/internal/pkg/logx"
+	"github.com/microcontent-lab/bot/internal/storage/minio"
 	"github.com/microcontent-lab/bot/internal/storage/postgres"
 	"github.com/microcontent-lab/bot/internal/usecase"
 )
@@ -61,6 +64,31 @@ func main() {
 	}
 	scripts := ai.NewGigaChat(cfg.GigaChat.Key, scope, aiClient)
 
+	// Склад файлов (MinIO): сюда воркер складывает аудио сцен.
+	blobs, err := minio.NewBlobs(cfg.MinIO.Endpoint, cfg.MinIO.AccessKey, cfg.MinIO.SecretKey, cfg.MinIO.Bucket)
+	if err != nil {
+		log.Fatal("MinIO не отвечает — запусти инфраструктуру: make up", zap.Error(err))
+	}
+
+	// Озвучка Silero — локальный сайдкар рядом (scripts/voice/serve.py).
+	// Адрес не задан — карточки честно падают на этапе озвучки с понятной причиной.
+	var voice usecase.SpeechSynthesizer
+	if cfg.Voice.URL != "" {
+		voiceClient, err := httpx.NewClient("", 60*time.Second)
+		if err != nil {
+			log.Fatal("не могу настроить клиент озвучки", zap.Error(err))
+		}
+		voice = ai.NewSilero(cfg.Voice.URL, voiceClient)
+	} else {
+		log.Warn("VOICE_URL не задан — озвучка не заработает, карточки упадут на этапе озвучки")
+	}
+
+	// Сборка ролика: ffmpeg должен стоять на машине (см. README «Ролик»).
+	renderer, err := media.NewFFmpeg(cfg.FFmpeg.Path, "", blobs)
+	if err != nil {
+		log.Fatal("ffmpeg не готов — воркер без него не соберёт ролики", zap.Error(err))
+	}
+
 	// Сообщения админу летят тем же ботом Telegram; без назначенного админа — просто не летят.
 	var admin usecase.AdminNotifier
 	if cfg.Telegram.AdminID != 0 {
@@ -76,8 +104,12 @@ func main() {
 
 	uc := usecase.New(usecase.Deps{
 		Items:    postgres.NewItems(pool),
+		Assets:   postgres.NewAssets(pool),
+		Blobs:    blobs,
 		Articles: articles,
 		Scripts:  scripts,
+		Voice:    voice,
+		Video:    renderer,
 		Admin:    admin,
 	})
 	worker := &tasks.ProcessHandler{Log: log, Process: uc.Process}
