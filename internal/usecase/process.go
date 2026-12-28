@@ -1,12 +1,12 @@
 package usecase
 
-// СЛОЙ: usecase. ЗАДАЧА: шаг 15 (feat/video) — добавлен этап ролика.
-// ОТВЕТСТВЕННОСТЬ: работа по карточке — статья → история из сцен → аудио сцен → ролик.
+// СЛОЙ: usecase. ЗАДАЧА: виток «красота» (feat/cover) — ролик получает нейро-фон.
+// ОТВЕТСТВЕННОСТЬ: работа по карточке — статья → история из сцен → аудио сцен → фон → ролик.
 // Премодерация (шаг 16) подключится сюда же.
 // МОЖНО ИМПОРТИРОВАТЬ: context, fmt, internal/domain.
 // НЕЛЬЗЯ: знать про конкретные API, SQL, Telegram, Asynq.
 // ПОРТЫ: ItemRepository, AssetRepository, BlobStorage, ArticleFetcher, ScriptWriter,
-// SpeechSynthesizer, VideoRenderer, AdminNotifier.
+// SpeechSynthesizer, CoverGenerator, VideoRenderer, AdminNotifier.
 // ГОТОВО, КОГДА: повторяемая ошибка возвращается (очередь повторит), неповторяемая переводит
 // карточку в failed и сообщает админу; двойная задача безвредна — готовое не переделывается.
 
@@ -199,8 +199,12 @@ func (u *Usecase) renderVideo(ctx context.Context, item *domain.Item) error {
 						len(keys), len(keys)), nil))
 			}
 		}
-		// Фон пустой: CC0-кадр подставит этап 2 (см. BACKLOG), рендер нарисует свой градиент.
-		videoKey, err := u.Video.Render(ctx, *item.Script, "", keys)
+		// Фон ролика: нейро-картинка, если рисовалка настроена; нет — рендер возьмёт градиент.
+		bgKey, err := u.drawCover(ctx, item, assets)
+		if err != nil {
+			return err
+		}
+		videoKey, err := u.Video.Render(ctx, *item.Script, bgKey, keys)
 		if err != nil {
 			if domain.IsRetryable(err) {
 				return err // ffmpeg или склад споткнулись — очередь повторит задачу
@@ -226,6 +230,40 @@ func (u *Usecase) renderVideo(ctx context.Context, item *domain.Item) error {
 		return u.Items.Save(ctx, item)
 	}
 	return nil
+}
+
+// drawCover рисует фон ролика и запоминает его в карточке; нарисованный не перерисовываем.
+// Пустой адрес возврата — рисовалки нет или фон не нужен: рендер возьмёт свой градиент.
+func (u *Usecase) drawCover(ctx context.Context, item *domain.Item, assets []domain.Asset) (string, error) {
+	for _, a := range assets {
+		if a.Kind == domain.KindCover {
+			return a.BlobKey, nil // фон уже нарисован при прошлом заходе
+		}
+	}
+	if u.Covers == nil {
+		return "", nil // рисовалка не настроена — рендер нарисует встроенный градиент
+	}
+	img, err := u.Covers.Cover(ctx, domain.ImagePrompt{Text: coverPrompt(item)})
+	if err != nil {
+		if domain.IsRetryable(err) {
+			return "", err // нейронка споткнулась — очередь повторит задачу
+		}
+		return "", u.fail(ctx, item, err)
+	}
+	asset, err := domain.NewAsset(item.ID, domain.KindCover, 0, img.BlobKey)
+	if err != nil {
+		return "", err // вид и адрес здесь всегда честные — на практике сюда не дойдём
+	}
+	if err := u.Assets.Save(ctx, &asset); err != nil {
+		return "", err
+	}
+	return img.BlobKey, nil
+}
+
+// coverPrompt — задание рисовалке: атмосфера статьи фоном, без текста на картинке.
+func coverPrompt(item *domain.Item) string {
+	return "Нарисуй вертикальный фон для короткого ролика на тему: " + item.Question.Text +
+		". Минимализм, тёмные приглушённые тона, без текста и надписей."
 }
 
 // fail переводит карточку в failed, сообщает админу и возвращает исходную ошибку.

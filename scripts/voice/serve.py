@@ -1,5 +1,6 @@
 # Сайдкар озвучки Silero — маленькая программа рядом с ботом.
 # Воркер ходит сюда по HTTP: POST /say {"text": "фраза"} → WAV-байты; GET /healthz → "ok".
+# Голос можно менять на каждый запрос, не перезапуская: {"text": "...", "voice": "eugene"}.
 #
 # Запуск:  python serve.py                          (порт 634, голос baya)
 #          python serve.py --port 634 --voice baya
@@ -76,10 +77,13 @@ def make_handler(model, voice):
             if not text:
                 self.send_error(400, "пустой текст")
                 return
+            # Голос из запроса перекрывает голос по умолчанию: можно слушать разных,
+            # не перезапуская сайдкар.
+            speaker = str(req.get("voice", "")).strip() or voice
             try:
                 audio = model.apply_tts(
                     text=text,
-                    speaker=voice,
+                    speaker=speaker,
                     sample_rate=SAMPLE_RATE,
                     put_accent=True,
                     put_yo=True,

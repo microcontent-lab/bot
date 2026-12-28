@@ -89,6 +89,15 @@ func main() {
 		log.Fatal("ffmpeg не готов — воркер без него не соберёт ролики", zap.Error(err))
 	}
 
+	// Рисовалка фона: тот же ключ GigaChat — картинки рисует встроенная функция text2image.
+	// Ключа нет — фон роликов будет градиентом, не картинкой.
+	var covers usecase.CoverGenerator
+	if cfg.GigaChat.Key != "" {
+		covers = ai.NewGigaImage(cfg.GigaChat.Key, scope, aiClient, blobs)
+	} else {
+		log.Warn("GIGACHAT_KEY пуст — фон роликов будет градиентом, не картинкой")
+	}
+
 	// Сообщения админу летят тем же ботом Telegram; без назначенного админа — просто не летят.
 	var admin usecase.AdminNotifier
 	if cfg.Telegram.AdminID != 0 {
@@ -110,6 +119,7 @@ func main() {
 		Scripts:  scripts,
 		Voice:    voice,
 		Video:    renderer,
+		Covers:   covers,
 		Admin:    admin,
 	})
 	worker := &tasks.ProcessHandler{Log: log, Process: uc.Process}

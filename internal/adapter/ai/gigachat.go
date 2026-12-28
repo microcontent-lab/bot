@@ -155,9 +155,10 @@ func (g *GigaChat) chat(ctx context.Context, user string) (string, error) {
 
 // chatRequest — тело запроса к GigaChat.
 type chatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []chatMessage `json:"messages"`
-	MaxTokens int           `json:"max_tokens,omitempty"`
+	Model        string        `json:"model"`
+	Messages     []chatMessage `json:"messages"`
+	MaxTokens    int           `json:"max_tokens,omitempty"`
+	FunctionCall string        `json:"function_call,omitempty"` // "auto" — пусть модель сама зовёт рисование
 }
 
 // chatMessage — одно сообщение диалога.

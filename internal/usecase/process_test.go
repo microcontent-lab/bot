@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/microcontent-lab/bot/internal/domain"
@@ -33,6 +34,7 @@ type box struct {
 	scripts  *fakeScripts
 	voice    *fakeVoice
 	video    *fakeVideo
+	covers   *fakeCovers
 	assets   *fakeAssets
 	blobs    *fakeBlobs
 	admin    *fakeAdmin
@@ -48,6 +50,7 @@ func newBox(t *testing.T, status domain.ItemStatus, article domain.Article, fetc
 		scripts:  &fakeScripts{script: goodScript()},
 		voice:    &fakeVoice{wav: []byte("RIFF-заготовка")},
 		video:    &fakeVideo{},
+		covers:   &fakeCovers{},
 		assets:   &fakeAssets{},
 		blobs:    newFakeBlobs(),
 		admin:    &fakeAdmin{},
@@ -68,6 +71,7 @@ func (b *box) build() *Usecase {
 		Scripts:  b.scripts,
 		Voice:    b.voice,
 		Video:    b.video,
+		Covers:   b.covers,
 		Assets:   b.assets,
 		Blobs:    b.blobs,
 		Admin:    b.admin,
@@ -164,8 +168,13 @@ func TestProcessNew(t *testing.T) {
 		t.Fatalf("рендер звали %d раз, ждали один", len(b.video.calls))
 	}
 	call := b.video.calls[0]
-	if call.bg != "" || len(call.keys) != 6 || call.keys[0] != audioKey(b.card.ID, 1) {
-		t.Fatalf("ролик собрали не из тех кусков: %+v", call)
+	if call.bg == "" || len(call.keys) != 6 || call.keys[0] != audioKey(b.card.ID, 1) {
+		t.Fatalf("ролик собрали не из тех кусков (фон не доехал?): %+v", call)
+	}
+	if len(b.covers.got) != 1 ||
+		!strings.HasPrefix(b.covers.got[0], "Нарисуй ") ||
+		!strings.Contains(b.covers.got[0], "Как работает холодильник") {
+		t.Fatalf("рисовалке ушло не то задание: %q", b.covers.got)
 	}
 	if !b.hasVideo() {
 		t.Fatal("запись ролика не сохранилась")
@@ -610,5 +619,81 @@ func TestProcessVideoDoneAfterCrash(t *testing.T) {
 	got, _ := b.items.ByID(ctx, b.card.ID)
 	if got.Status != domain.StatusAwaitingModeration {
 		t.Fatalf("статус %s, ждали awaiting_moderation — повтор только до-переводит", got.Status)
+	}
+}
+
+// TestProcessCoverRetryable: нейронка споткнулась — очередь повторит; карточка
+// остаётся в generating_assets, админу не пишем.
+func TestProcessCoverRetryable(t *testing.T) {
+	neuralDown := domain.NewUpstream("gigachat", errors.New("шлюз ответил 502"))
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.covers.err = neuralDown
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, neuralDown) {
+		t.Fatalf("ждали ошибку рисовалки, получили: %v", err)
+	}
+	if !domain.IsRetryable(err) {
+		t.Fatal("сбой нейронки должен быть retryable")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusGeneratingAssets {
+		t.Fatalf("статус %s, ждали generating_assets: фон повторим", got.Status)
+	}
+	if len(b.video.calls) != 0 {
+		t.Fatal("фон не готов — ролик собирать рано")
+	}
+	if len(b.admin.texts) != 0 {
+		t.Fatal("на повторяемый сбой нейронки админу писать не нужно")
+	}
+}
+
+// TestProcessCoverPermanent: тематический фильтр нейронки — карточка в failed,
+// админ предупреждён.
+func TestProcessCoverPermanent(t *testing.T) {
+	blocked := domain.NewValidation("GigaChat отклонил задание по темам (blacklist)", nil)
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.covers.err = blocked
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, blocked) {
+		t.Fatalf("ждали исходную ошибку, получили: %v", err)
+	}
+	if domain.IsRetryable(err) {
+		t.Fatal("блокировка тем не повторяется")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusFailed {
+		t.Fatalf("статус %s, ждали failed", got.Status)
+	}
+	if len(b.admin.texts) != 1 {
+		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
+	}
+}
+
+// TestProcessNoCover: рисовалка не настроена — ролик собирается с пустым фоном,
+// рендер берёт свой градиент. Порт Covers не подключаем вовсе (не nil-фейк!).
+func TestProcessNoCover(t *testing.T) {
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.uc = New(Deps{
+		Items:    b.items,
+		Articles: b.articles,
+		Scripts:  b.scripts,
+		Voice:    b.voice,
+		Video:    b.video,
+		Assets:   b.assets,
+		Blobs:    b.blobs,
+		Admin:    b.admin,
+	})
+
+	if err := b.uc.Process(context.Background(), b.card.ID); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if len(b.video.calls) != 1 || b.video.calls[0].bg != "" {
+		t.Fatalf("без рисовалки фон должен быть пустым: %+v", b.video.calls)
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusAwaitingModeration {
+		t.Fatalf("статус %s, ждали awaiting_moderation", got.Status)
 	}
 }

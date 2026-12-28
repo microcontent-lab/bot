@@ -201,6 +201,25 @@ func (f *fakeBlobs) Remove(_ context.Context, key string) error {
 	return nil
 }
 
+// fakeCovers — рисовалка в памяти: помнит задания и возвращает заготовку.
+type fakeCovers struct {
+	got []string
+	key string
+	err error // если задана, рисование падает этой ошибкой
+}
+
+// Cover помнит задание и возвращает адрес картинки или заготовленную ошибку.
+func (f *fakeCovers) Cover(_ context.Context, prompt domain.ImagePrompt) (domain.Image, error) {
+	f.got = append(f.got, prompt.Text)
+	if f.err != nil {
+		return domain.Image{}, f.err
+	}
+	if f.key == "" {
+		f.key = fmt.Sprintf("cover/%d.jpg", len(f.got))
+	}
+	return domain.Image{BlobKey: f.key}, nil
+}
+
 // fakeAdmin — админ-уведомления в памяти.
 type fakeAdmin struct {
 	texts []string
