@@ -1,6 +1,6 @@
 package config
 
-// СЛОЙ: config. ЗАДАЧА: шаг 5; шаг 11 добавил ID админа Telegram.
+// СЛОЙ: config. ЗАДАЧА: шаг 5; шаг 11 добавил ID админа Telegram, шаг 14 — адрес озвучки.
 // ОТВЕТСТВЕННОСТЬ: чтение .env и окружения, валидация обязательных значений, ProxyURL по адаптерам (Telegram/YouTube).
 // МОЖНО ИМПОРТИРОВАТЬ: bufio, fmt, os, strconv, strings.
 // НЕЛЬЗЯ: импортировать domain/usecase/adapter.
@@ -23,6 +23,7 @@ type Config struct {
 	Telegram    Telegram
 	YouTube     YouTube
 	GigaChat    GigaChat
+	Voice       Voice
 }
 
 // MinIO — подключение к объектному хранилищу медиа.
@@ -51,6 +52,11 @@ type GigaChat struct {
 	Scope string // пусто = GIGACHAT_API_PERS (личный кабинет); для B2B — GIGACHAT_API_B2B
 }
 
+// Voice — адрес сайдкара озвучки Silero (scripts/voice/serve.py).
+type Voice struct {
+	URL string // пусто = озвучка не настроена; карточки честно падают на этапе озвучки
+}
+
 // Load собирает Config: сначала подгружает .env, затем читает окружение.
 func Load() (*Config, error) {
 	if err := readEnv(".env"); err != nil {
@@ -77,6 +83,7 @@ func Load() (*Config, error) {
 		},
 		YouTube:  YouTube{ProxyURL: os.Getenv("YOUTUBE_PROXY_URL")},
 		GigaChat: GigaChat{Key: os.Getenv("GIGACHAT_KEY"), Scope: os.Getenv("GIGACHAT_SCOPE")},
+		Voice:    Voice{URL: os.Getenv("VOICE_URL")},
 	}
 	if err := c.check(); err != nil {
 		return nil, err

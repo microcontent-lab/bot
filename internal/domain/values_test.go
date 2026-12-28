@@ -47,16 +47,20 @@ func TestScriptNeedsKeyword(t *testing.T) {
 	}
 }
 
-// TestAssetChecks: неизвестный вид и пустой адрес не проходят, честный файл проходит.
+// TestAssetChecks: неизвестный вид, отрицательный номер и пустой адрес не проходят,
+// честный файл проходит.
 func TestAssetChecks(t *testing.T) {
-	if _, err := NewAsset(1, "стена", "key"); err == nil {
+	if _, err := NewAsset(1, "стена", 0, "key"); err == nil {
 		t.Fatal("ждали ошибку на неизвестном виде")
 	}
-	if _, err := NewAsset(1, KindCover, " "); err == nil {
+	if _, err := NewAsset(1, KindCover, -1, "items/1/cover.png"); err == nil {
+		t.Fatal("ждали ошибку на отрицательном номере сцены")
+	}
+	if _, err := NewAsset(1, KindCover, 0, " "); err == nil {
 		t.Fatal("ждали ошибку на пустом адресе")
 	}
-	a, err := NewAsset(1, KindCover, "items/1/cover.png")
-	if err != nil || a.ItemID != 1 || a.BlobKey != "items/1/cover.png" {
+	a, err := NewAsset(1, KindAudio, 2, "audio/1/02.wav")
+	if err != nil || a.ItemID != 1 || a.No != 2 || a.BlobKey != "audio/1/02.wav" {
 		t.Fatalf("a = %+v, err = %v", a, err)
 	}
 }
