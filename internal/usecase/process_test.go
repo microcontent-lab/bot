@@ -32,6 +32,7 @@ type box struct {
 	articles *fakeArticles
 	scripts  *fakeScripts
 	voice    *fakeVoice
+	video    *fakeVideo
 	assets   *fakeAssets
 	blobs    *fakeBlobs
 	admin    *fakeAdmin
@@ -46,6 +47,7 @@ func newBox(t *testing.T, status domain.ItemStatus, article domain.Article, fetc
 		articles: &fakeArticles{art: article, err: fetchErr},
 		scripts:  &fakeScripts{script: goodScript()},
 		voice:    &fakeVoice{wav: []byte("RIFF-заготовка")},
+		video:    &fakeVideo{},
 		assets:   &fakeAssets{},
 		blobs:    newFakeBlobs(),
 		admin:    &fakeAdmin{},
@@ -65,6 +67,7 @@ func (b *box) build() *Usecase {
 		Articles: b.articles,
 		Scripts:  b.scripts,
 		Voice:    b.voice,
+		Video:    b.video,
 		Assets:   b.assets,
 		Blobs:    b.blobs,
 		Admin:    b.admin,
@@ -111,8 +114,18 @@ func (b *box) audioCount() int {
 	return n
 }
 
-// TestProcessNew: новая карточка проходит весь конвейер — статья, сценарий, озвучка:
-// статус generating_assets, у каждой сцены аудио на складе и запись в базе.
+// hasVideo отвечает, есть ли у карточки запись ролика.
+func (b *box) hasVideo() bool {
+	for _, a := range b.assets.saved {
+		if a.Kind == domain.KindVideo && a.ItemID == b.card.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// TestProcessNew: новая карточка проходит весь конвейер — статья, сценарий, озвучка,
+// ролик: статус awaiting_moderation, у каждой сцены аудио, ролик записан.
 func TestProcessNew(t *testing.T) {
 	b := newBox(t, domain.StatusNew, goodArticle(), nil)
 
@@ -123,8 +136,8 @@ func TestProcessNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
-	if got.Status != domain.StatusGeneratingAssets {
-		t.Fatalf("статус %s, ждали generating_assets", got.Status)
+	if got.Status != domain.StatusAwaitingModeration {
+		t.Fatalf("статус %s, ждали awaiting_moderation: ролик собран, дальше решает человек", got.Status)
 	}
 	if got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("текст карточки %q, ждали заголовок статьи", got.Question.Text)
@@ -146,6 +159,16 @@ func TestProcessNew(t *testing.T) {
 		if _, ok := b.blobs.files[key]; !ok {
 			t.Fatalf("на складе нет аудио сцены %d (%s)", no, key)
 		}
+	}
+	if len(b.video.calls) != 1 {
+		t.Fatalf("рендер звали %d раз, ждали один", len(b.video.calls))
+	}
+	call := b.video.calls[0]
+	if call.bg != "" || len(call.keys) != 6 || call.keys[0] != audioKey(b.card.ID, 1) {
+		t.Fatalf("ролик собрали не из тех кусков: %+v", call)
+	}
+	if !b.hasVideo() {
+		t.Fatal("запись ролика не сохранилась")
 	}
 	if len(b.admin.texts) != 0 {
 		t.Fatalf("админу писали зря: %v", b.admin.texts)
@@ -341,11 +364,14 @@ func TestProcessFromScript(t *testing.T) {
 		t.Fatal("сценарий уже есть — сценариста звать не нужно")
 	}
 	got, _ := b.items.ByID(context.Background(), b.card.ID)
-	if got.Status != domain.StatusGeneratingAssets {
-		t.Fatalf("статус %s, ждали generating_assets", got.Status)
+	if got.Status != domain.StatusAwaitingModeration {
+		t.Fatalf("статус %s, ждали awaiting_moderation", got.Status)
 	}
 	if len(b.voice.got) != 6 || b.audioCount() != 6 {
 		t.Fatalf("озвучили %d фраз, записей %d — ждали 6 и 6", len(b.voice.got), b.audioCount())
+	}
+	if len(b.video.calls) != 1 {
+		t.Fatalf("ролик собирали %d раз, ждали один", len(b.video.calls))
 	}
 }
 
@@ -369,6 +395,9 @@ func TestProcessVoiceRetryable(t *testing.T) {
 	}
 	if got.Script == nil {
 		t.Fatal("сценарий написан и не должен потеряться")
+	}
+	if len(b.video.calls) != 0 {
+		t.Fatal("озвучка не прошла — ролик собирать рано")
 	}
 	if len(b.admin.texts) != 0 {
 		t.Fatal("на повторяемый сбой озвучки админу писать не нужно")
@@ -427,6 +456,13 @@ func TestProcessVoiceResume(t *testing.T) {
 	if len(b.blobs.files) != 3 {
 		t.Fatalf("файлов на складе %d, ждали 3 новых", len(b.blobs.files))
 	}
+	if len(b.video.calls) != 1 {
+		t.Fatalf("ролик собирали %d раз, ждали один", len(b.video.calls))
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusAwaitingModeration {
+		t.Fatalf("статус %s, ждали awaiting_moderation", got.Status)
+	}
 }
 
 // TestProcessDoubleTask: двойная задача по карточке безвредна — вторая ничего
@@ -442,7 +478,7 @@ func TestProcessDoubleTask(t *testing.T) {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
 	got, _ := b.items.ByID(ctx, b.card.ID)
-	if got.Status != domain.StatusGeneratingAssets || got.Question.Text != "Как работает холодильник" {
+	if got.Status != domain.StatusAwaitingModeration || got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("после двойной задачи карточка: статус %s, текст %q", got.Status, got.Question.Text)
 	}
 	if got.Script == nil || len(got.Script.Scenes) != 6 {
@@ -455,6 +491,9 @@ func TestProcessDoubleTask(t *testing.T) {
 	if len(b.voice.got) != 6 || b.audioCount() != 6 {
 		t.Fatalf("озвучили %d фраз, записей %d — двойная задача не должна дублировать",
 			len(b.voice.got), b.audioCount())
+	}
+	if len(b.video.calls) != 1 {
+		t.Fatalf("ролик собирали %d раз — двойная задача не должна дублировать", len(b.video.calls))
 	}
 }
 
@@ -482,5 +521,94 @@ func TestProcessVoiceNotConfigured(t *testing.T) {
 	}
 	if len(b.admin.texts) != 1 {
 		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
+	}
+}
+
+// TestProcessVideoRetryable: ffmpeg споткнулся — очередь повторит; карточка остаётся
+// в generating_assets, ролик не записан, админу не пишем.
+func TestProcessVideoRetryable(t *testing.T) {
+	encodeDown := domain.NewUpstream("ffmpeg", errors.New("кодек не отвечает"))
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.video.err = encodeDown
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, encodeDown) {
+		t.Fatalf("ждали ошибку рендера, получили: %v", err)
+	}
+	if !domain.IsRetryable(err) {
+		t.Fatal("сбой ffmpeg должен быть retryable")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusGeneratingAssets {
+		t.Fatalf("статус %s, ждали generating_assets: ролик повторим", got.Status)
+	}
+	if b.hasVideo() {
+		t.Fatal("ролик не должен был записаться")
+	}
+	if len(b.admin.texts) != 0 {
+		t.Fatal("на повторяемый сбой рендера админу писать не нужно")
+	}
+}
+
+// TestProcessVideoPermanent: рендер отверг сцены навсегда — карточка в failed,
+// админ предупреждён.
+func TestProcessVideoPermanent(t *testing.T) {
+	bad := domain.NewValidation("аудио 5 штук на 6 сцен — не сходится", nil)
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.video.err = bad
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, bad) {
+		t.Fatalf("ждали исходную ошибку, получили: %v", err)
+	}
+	if domain.IsRetryable(err) {
+		t.Fatal("несходка сцен не повторяется")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusFailed {
+		t.Fatalf("статус %s, ждали failed", got.Status)
+	}
+	if len(b.admin.texts) != 1 {
+		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
+	}
+}
+
+// TestProcessVideoDoneAfterCrash: ролик собран, но смена статуса не успела —
+// повтор не рендерит заново, только до-переводит карточку на премодерацию.
+func TestProcessVideoDoneAfterCrash(t *testing.T) {
+	b := newBox(t, domain.StatusGeneratingAssets, goodArticle(), nil)
+	b.withScript(t)
+	ctx := context.Background()
+
+	// Озвучка и ролик от прошлого захода.
+	for no := 1; no <= 6; no++ {
+		asset, err := domain.NewAsset(b.card.ID, domain.KindAudio, no, audioKey(b.card.ID, no))
+		if err != nil {
+			t.Fatalf("не ждал ошибку: %v", err)
+		}
+		if err := b.assets.Save(ctx, &asset); err != nil {
+			t.Fatalf("не ждал ошибку: %v", err)
+		}
+	}
+	videoAsset, err := domain.NewAsset(b.card.ID, domain.KindVideo, 0, "video/старый.mp4")
+	if err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if err := b.assets.Save(ctx, &videoAsset); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+
+	if err := b.uc.Process(ctx, b.card.ID); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if len(b.video.calls) != 0 {
+		t.Fatal("ролик уже собран — рендерить заново не нужно")
+	}
+	if len(b.voice.got) != 0 {
+		t.Fatal("сцены уже озвучены — голос не нужен")
+	}
+	got, _ := b.items.ByID(ctx, b.card.ID)
+	if got.Status != domain.StatusAwaitingModeration {
+		t.Fatalf("статус %s, ждали awaiting_moderation — повтор только до-переводит", got.Status)
 	}
 }

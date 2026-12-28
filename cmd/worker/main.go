@@ -15,6 +15,7 @@ import (
 
 	"github.com/microcontent-lab/bot/internal/adapter/ai"
 	"github.com/microcontent-lab/bot/internal/adapter/fetcher"
+	"github.com/microcontent-lab/bot/internal/adapter/media"
 	queue "github.com/microcontent-lab/bot/internal/adapter/queue/asynq"
 	"github.com/microcontent-lab/bot/internal/config"
 	"github.com/microcontent-lab/bot/internal/delivery/tasks"
@@ -82,6 +83,12 @@ func main() {
 		log.Warn("VOICE_URL не задан — озвучка не заработает, карточки упадут на этапе озвучки")
 	}
 
+	// Сборка ролика: ffmpeg должен стоять на машине (см. README «Ролик»).
+	renderer, err := media.NewFFmpeg(cfg.FFmpeg.Path, "", blobs)
+	if err != nil {
+		log.Fatal("ffmpeg не готов — воркер без него не соберёт ролики", zap.Error(err))
+	}
+
 	// Сообщения админу летят тем же ботом Telegram; без назначенного админа — просто не летят.
 	var admin usecase.AdminNotifier
 	if cfg.Telegram.AdminID != 0 {
@@ -102,6 +109,7 @@ func main() {
 		Articles: articles,
 		Scripts:  scripts,
 		Voice:    voice,
+		Video:    renderer,
 		Admin:    admin,
 	})
 	worker := &tasks.ProcessHandler{Log: log, Process: uc.Process}

@@ -121,6 +121,27 @@ func (f *fakeVoice) Speak(_ context.Context, text string) ([]byte, error) {
 	return f.wav, nil
 }
 
+// fakeVideo — сборка ролика в памяти: помнит вызовы и возвращает заготовку.
+type fakeVideo struct {
+	calls []videoCall
+	err   error // если задана, рендер падает этой ошибкой
+}
+
+// videoCall — один вызов рендера: фон и адреса аудио по сценам.
+type videoCall struct {
+	bg   string
+	keys []string
+}
+
+// Render помнит вызов и возвращает ключ ролика или заготовленную ошибку.
+func (f *fakeVideo) Render(_ context.Context, _ domain.Script, bgKey string, audioKeys []string) (string, error) {
+	f.calls = append(f.calls, videoCall{bg: bgKey, keys: audioKeys})
+	if f.err != nil {
+		return "", f.err
+	}
+	return fmt.Sprintf("video/%d.mp4", len(f.calls)), nil
+}
+
 // fakeAssets — файлы карточек в памяти: дубль (карточка, вид, номер) обновляет запись.
 type fakeAssets struct {
 	saved []domain.Asset

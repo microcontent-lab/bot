@@ -1,11 +1,12 @@
 package usecase
 
-// СЛОЙ: usecase. ЗАДАЧА: шаг 14 (feat/voice) — добавлен этап озвучки сцен.
-// ОТВЕТСТВЕННОСТЬ: работа по карточке — статья → история из сцен → аудио каждой сцены.
-// Ролик (шаг 15) и премодерация (16) подключатся сюда же.
+// СЛОЙ: usecase. ЗАДАЧА: шаг 15 (feat/video) — добавлен этап ролика.
+// ОТВЕТСТВЕННОСТЬ: работа по карточке — статья → история из сцен → аудио сцен → ролик.
+// Премодерация (шаг 16) подключится сюда же.
 // МОЖНО ИМПОРТИРОВАТЬ: context, fmt, internal/domain.
 // НЕЛЬЗЯ: знать про конкретные API, SQL, Telegram, Asynq.
-// ПОРТЫ: ItemRepository, AssetRepository, BlobStorage, ArticleFetcher, ScriptWriter, SpeechSynthesizer, AdminNotifier.
+// ПОРТЫ: ItemRepository, AssetRepository, BlobStorage, ArticleFetcher, ScriptWriter,
+// SpeechSynthesizer, VideoRenderer, AdminNotifier.
 // ГОТОВО, КОГДА: повторяемая ошибка возвращается (очередь повторит), неповторяемая переводит
 // карточку в failed и сообщает админу; двойная задача безвредна — готовое не переделывается.
 
@@ -30,9 +31,9 @@ func inWork(s domain.ItemStatus) bool {
 	return false
 }
 
-// Process — работа по карточке: статья → сценарий → озвучка сцен.
-// Каждый этап сначала переводит статус, потом делает работу, поэтому повтор
-// задачи подхватывает с места сбоя: сценарий и уже озвученные сцены не делаются заново.
+// Process — работа по карточке: статья → сценарий → озвучка сцен → ролик.
+// Каждый этап сначала переводит статус, потом делает работу. Повтор задачи
+// подхватывает с места сбоя: сценарий, готовые сцены и ролик не делаются заново.
 // Ошибку решает домен: повторяемую возвращаем как есть (очередь повторит задачу),
 // неповторяемую переводим карточку в failed и сообщаем админу.
 func (u *Usecase) Process(ctx context.Context, itemID int64) error {
@@ -58,7 +59,10 @@ func (u *Usecase) Process(ctx context.Context, itemID int64) error {
 			return err
 		}
 	}
-	return u.speakScenes(ctx, item)
+	if err := u.speakScenes(ctx, item); err != nil {
+		return err
+	}
+	return u.renderVideo(ctx, item)
 }
 
 // writeScript достаёт статью и пишет по ней историю из сцен; сценарий остаётся в карточке.
@@ -160,6 +164,68 @@ func (u *Usecase) spokenScenes(ctx context.Context, itemID int64) (map[int]bool,
 		}
 	}
 	return have, nil
+}
+
+// renderVideo собирает из сцен и озвучки вертикальный ролик и переводит карточку
+// на премодерацию. Ролик уже собран — не собираем заново: повтор задачи бесплатен.
+func (u *Usecase) renderVideo(ctx context.Context, item *domain.Item) error {
+	if u.Video == nil {
+		return u.fail(ctx, item, domain.NewValidation("сборка ролика не настроена (FFMPEG_PATH)", nil))
+	}
+	if item.Script == nil {
+		return nil // сценария нет — нечего собирать; writeScript вернул бы ошибку раньше
+	}
+	assets, err := u.Assets.ByItem(ctx, item.ID)
+	if err != nil {
+		return err // база — внешний сервис: ошибка повторяемая, вернём её как есть
+	}
+	// Озвучки всех сцен на месте? За это отвечает speakScenes; здесь сверяем ещё раз —
+	// и заодно собираем адреса аудио по номерам сцен.
+	keys := make([]string, len(item.Script.Scenes))
+	done := false
+	for _, a := range assets {
+		switch {
+		case a.Kind == domain.KindVideo:
+			done = true // ролик уже собран при прошлом заходе
+		case a.Kind == domain.KindAudio && a.No >= 1 && a.No <= len(keys):
+			keys[a.No-1] = a.BlobKey
+		}
+	}
+	if !done {
+		for _, k := range keys {
+			if k == "" {
+				return u.fail(ctx, item, domain.NewValidation(
+					fmt.Sprintf("озвучка сцен неполная — ролик собрать нельзя, сцен с аудио %d из %d",
+						len(keys), len(keys)), nil))
+			}
+		}
+		// Фон пустой: CC0-кадр подставит этап 2 (см. BACKLOG), рендер нарисует свой градиент.
+		videoKey, err := u.Video.Render(ctx, *item.Script, "", keys)
+		if err != nil {
+			if domain.IsRetryable(err) {
+				return err // ffmpeg или склад споткнулись — очередь повторит задачу
+			}
+			return u.fail(ctx, item, err)
+		}
+		asset, err := domain.NewAsset(item.ID, domain.KindVideo, 0, videoKey)
+		if err != nil {
+			return err
+		}
+		if err := u.Assets.Save(ctx, &asset); err != nil {
+			return err
+		}
+	}
+
+	// Ролик готов — карточка уходит на премодерацию; дальше решает человек (шаг 16).
+	// Смена статуса отдельна от рендера: сбой между ними лечится повтором задачи
+	// (ролик уже собран, второй раз не рендерим — просто до-переводим статус).
+	if item.Status == domain.StatusGeneratingAssets {
+		if err := item.Move(domain.StatusAwaitingModeration); err != nil {
+			return err
+		}
+		return u.Items.Save(ctx, item)
+	}
+	return nil
 }
 
 // fail переводит карточку в failed, сообщает админу и возвращает исходную ошибку.

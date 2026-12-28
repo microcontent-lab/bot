@@ -24,6 +24,7 @@ type Config struct {
 	YouTube     YouTube
 	GigaChat    GigaChat
 	Voice       Voice
+	FFmpeg      FFmpeg
 }
 
 // MinIO — подключение к объектному хранилищу медиа.
@@ -57,6 +58,11 @@ type Voice struct {
 	URL string // пусто = озвучка не настроена; карточки честно падают на этапе озвучки
 }
 
+// FFmpeg — сборка ролика: путь к программе на машине.
+type FFmpeg struct {
+	Path string // пусто = «ffmpeg» из PATH; winget кладёт глубоко — путь можно задать точно
+}
+
 // Load собирает Config: сначала подгружает .env, затем читает окружение.
 func Load() (*Config, error) {
 	if err := readEnv(".env"); err != nil {
@@ -84,6 +90,7 @@ func Load() (*Config, error) {
 		YouTube:  YouTube{ProxyURL: os.Getenv("YOUTUBE_PROXY_URL")},
 		GigaChat: GigaChat{Key: os.Getenv("GIGACHAT_KEY"), Scope: os.Getenv("GIGACHAT_SCOPE")},
 		Voice:    Voice{URL: os.Getenv("VOICE_URL")},
+		FFmpeg:   FFmpeg{Path: os.Getenv("FFMPEG_PATH")},
 	}
 	if err := c.check(); err != nil {
 		return nil, err
