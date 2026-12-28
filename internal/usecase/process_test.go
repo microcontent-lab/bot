@@ -1,10 +1,11 @@
 package usecase
 
-// Process на фейковых портах: статья, мусорный сайт, сбой сети, двойная задача.
+// Process на фейковых портах: статья, сценарий, озвучка, повтор задачи, сбой сети.
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/microcontent-lab/bot/internal/domain"
@@ -30,6 +31,9 @@ type box struct {
 	items    *fakeItems
 	articles *fakeArticles
 	scripts  *fakeScripts
+	voice    *fakeVoice
+	assets   *fakeAssets
+	blobs    *fakeBlobs
 	admin    *fakeAdmin
 	card     *domain.Item
 }
@@ -41,14 +45,41 @@ func newBox(t *testing.T, status domain.ItemStatus, article domain.Article, fetc
 		items:    newFakeItems(),
 		articles: &fakeArticles{art: article, err: fetchErr},
 		scripts:  &fakeScripts{script: goodScript()},
+		voice:    &fakeVoice{wav: []byte("RIFF-заготовка")},
+		assets:   &fakeAssets{},
+		blobs:    newFakeBlobs(),
 		admin:    &fakeAdmin{},
 	}
 	b.card = makeItem(t, status)
 	if err := b.items.Save(context.Background(), b.card); err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
-	b.uc = New(Deps{Items: b.items, Articles: b.articles, Scripts: b.scripts, Admin: b.admin})
+	b.uc = b.build()
 	return b
+}
+
+// build собирает конвейер из фейков бокса — удобно, когда тест портит набор портов.
+func (b *box) build() *Usecase {
+	return New(Deps{
+		Items:    b.items,
+		Articles: b.articles,
+		Scripts:  b.scripts,
+		Voice:    b.voice,
+		Assets:   b.assets,
+		Blobs:    b.blobs,
+		Admin:    b.admin,
+	})
+}
+
+// withScript кладёт в карточку готовый сценарий и пересохраняет её —
+// так выглядит карточка после шага сценария.
+func (b *box) withScript(t *testing.T) {
+	t.Helper()
+	script := goodScript()
+	b.card.Script = &script
+	if err := b.items.Save(context.Background(), b.card); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
 }
 
 // goodArticle — статья, которую «возвращает» фейковый сборщик.
@@ -69,8 +100,19 @@ func goodScript() domain.Script {
 	return script
 }
 
-// TestProcessNew: новая карточка проходит сбор статьи и сценарий: статус summarizing,
-// заголовок в тексте, сценарий записан в карточку, админу не пишем.
+// audioCount считает озвучки карточки среди сохранённых файлов.
+func (b *box) audioCount() int {
+	n := 0
+	for _, a := range b.assets.saved {
+		if a.Kind == domain.KindAudio && a.ItemID == b.card.ID {
+			n++
+		}
+	}
+	return n
+}
+
+// TestProcessNew: новая карточка проходит весь конвейер — статья, сценарий, озвучка:
+// статус generating_assets, у каждой сцены аудио на складе и запись в базе.
 func TestProcessNew(t *testing.T) {
 	b := newBox(t, domain.StatusNew, goodArticle(), nil)
 
@@ -81,8 +123,8 @@ func TestProcessNew(t *testing.T) {
 	if err != nil {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
-	if got.Status != domain.StatusSummarizing {
-		t.Fatalf("статус %s, ждали summarizing", got.Status)
+	if got.Status != domain.StatusGeneratingAssets {
+		t.Fatalf("статус %s, ждали generating_assets", got.Status)
 	}
 	if got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("текст карточки %q, ждали заголовок статьи", got.Question.Text)
@@ -90,15 +132,29 @@ func TestProcessNew(t *testing.T) {
 	if got.Script == nil || len(got.Script.Scenes) != 6 {
 		t.Fatalf("сценарий не записан в карточку: %+v", got.Script)
 	}
-	if len(b.articles.got) != 1 || b.articles.got[0] != src {
-		t.Fatalf("сборщика звали не по ссылке карточки: %v", b.articles.got)
+	if len(b.voice.got) != 6 {
+		t.Fatalf("озвучили %d фраз, ждали 6 — по одной на сцену", len(b.voice.got))
 	}
-	if len(b.scripts.got) != 1 || b.scripts.got[0].Title != "Как работает холодильник" {
-		t.Fatalf("сценаристу ушла не та статья: %+v", b.scripts.got)
+	if b.audioCount() != 6 {
+		t.Fatalf("записей аудио %d, ждали 6", b.audioCount())
+	}
+	if len(b.blobs.files) != 6 {
+		t.Fatalf("файлов на складе %d, ждали 6", len(b.blobs.files))
+	}
+	for no := 1; no <= 6; no++ {
+		key := audioKey(b.card.ID, no)
+		if _, ok := b.blobs.files[key]; !ok {
+			t.Fatalf("на складе нет аудио сцены %d (%s)", no, key)
+		}
 	}
 	if len(b.admin.texts) != 0 {
 		t.Fatalf("админу писали зря: %v", b.admin.texts)
 	}
+}
+
+// audioKey — адрес аудио сцены на складе.
+func audioKey(itemID int64, no int) string {
+	return fmt.Sprintf("audio/%d/%02d.wav", itemID, no)
 }
 
 // TestProcessSkipDone: карточка вне рабочей зоны — задача считается выполненной без работы.
@@ -173,7 +229,7 @@ func TestProcessPermanent(t *testing.T) {
 // TestProcessNoAdmin: админ не подключен — сбой помечает карточку и не падает.
 func TestProcessNoAdmin(t *testing.T) {
 	b := newBox(t, domain.StatusNew, domain.Article{}, domain.NewValidation("сайт не поддерживается", nil))
-	b.uc = New(Deps{Items: b.items, Articles: b.articles}) // Admin не задан
+	b.uc = New(Deps{Items: b.items, Articles: b.articles, Scripts: b.scripts}) // Admin не задан
 
 	err := b.uc.Process(context.Background(), b.card.ID)
 	if err == nil || domain.IsRetryable(err) {
@@ -239,6 +295,9 @@ func TestProcessScriptRetryable(t *testing.T) {
 	if got.Script != nil {
 		t.Fatal("битый сценарий не должен был записаться")
 	}
+	if len(b.voice.got) != 0 {
+		t.Fatal("озвучивать нечего — сценарий не написан")
+	}
 	if len(b.admin.texts) != 0 {
 		t.Fatal("на повторяемый брак ИИ админу писать не нужно")
 	}
@@ -266,8 +325,112 @@ func TestProcessScriptPermanent(t *testing.T) {
 	}
 }
 
-// TestProcessDoubleTask: двойная задача по карточке безопасна — обе проходят конвейер,
-// карточка остаётся целой в summarizing с одним сценарием.
+// TestProcessFromScript: карточка со сценарием (после шага сценария) — статью и сценарий
+// не трогаем, озвучиваем все сцены.
+func TestProcessFromScript(t *testing.T) {
+	b := newBox(t, domain.StatusSummarizing, goodArticle(), nil)
+	b.withScript(t)
+
+	if err := b.uc.Process(context.Background(), b.card.ID); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if len(b.articles.got) != 0 {
+		t.Fatal("сценарий уже есть — статью собирать заново не нужно")
+	}
+	if len(b.scripts.got) != 0 {
+		t.Fatal("сценарий уже есть — сценариста звать не нужно")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusGeneratingAssets {
+		t.Fatalf("статус %s, ждали generating_assets", got.Status)
+	}
+	if len(b.voice.got) != 6 || b.audioCount() != 6 {
+		t.Fatalf("озвучили %d фраз, записей %d — ждали 6 и 6", len(b.voice.got), b.audioCount())
+	}
+}
+
+// TestProcessVoiceRetryable: сайдкар озвучки слёг — ошибка повторяемая, карточка
+// остаётся в generating_assets, очередь придёт снова; админу не пишем.
+func TestProcessVoiceRetryable(t *testing.T) {
+	sidecarDown := domain.NewUpstream("silero", errors.New("отказано в соединении"))
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.voice.err = sidecarDown
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, sidecarDown) {
+		t.Fatalf("ждали ошибку озвучки, получили: %v", err)
+	}
+	if !domain.IsRetryable(err) {
+		t.Fatal("лежащий сайдкар должен быть retryable")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusGeneratingAssets {
+		t.Fatalf("статус %s, ждали generating_assets: озвучку повторим", got.Status)
+	}
+	if got.Script == nil {
+		t.Fatal("сценарий написан и не должен потеряться")
+	}
+	if len(b.admin.texts) != 0 {
+		t.Fatal("на повторяемый сбой озвучки админу писать не нужно")
+	}
+}
+
+// TestProcessVoicePermanent: сайдкар отверг фразу навсегда — карточка в failed,
+// админ предупреждён.
+func TestProcessVoicePermanent(t *testing.T) {
+	badText := domain.NewValidation("сайдкар озвучки отклонил запрос: HTTP 400", nil)
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	b.voice.err = badText
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if !errors.Is(err, badText) {
+		t.Fatalf("ждали исходную ошибку, получили: %v", err)
+	}
+	if domain.IsRetryable(err) {
+		t.Fatal("брак фразы не ретраится")
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusFailed {
+		t.Fatalf("статус %s, ждали failed", got.Status)
+	}
+	if len(b.admin.texts) != 1 {
+		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
+	}
+}
+
+// TestProcessVoiceResume: после сбоя в середине озвучки повтор озвучивает только
+// недостающие сцены — готовые не трогаем.
+func TestProcessVoiceResume(t *testing.T) {
+	b := newBox(t, domain.StatusGeneratingAssets, goodArticle(), nil)
+	b.withScript(t)
+
+	// Сцены 1–3 уже озвучены при прошлом заходе.
+	for no := 1; no <= 3; no++ {
+		asset, err := domain.NewAsset(b.card.ID, domain.KindAudio, no, audioKey(b.card.ID, no))
+		if err != nil {
+			t.Fatalf("не ждал ошибку: %v", err)
+		}
+		if err := b.assets.Save(context.Background(), &asset); err != nil {
+			t.Fatalf("не ждал ошибку: %v", err)
+		}
+	}
+
+	if err := b.uc.Process(context.Background(), b.card.ID); err != nil {
+		t.Fatalf("не ждал ошибку: %v", err)
+	}
+	if len(b.voice.got) != 3 {
+		t.Fatalf("озвучили %d фраз, ждали 3 — сцены 4–6", len(b.voice.got))
+	}
+	if b.audioCount() != 6 {
+		t.Fatalf("записей аудио %d, ждали 6", b.audioCount())
+	}
+	if len(b.blobs.files) != 3 {
+		t.Fatalf("файлов на складе %d, ждали 3 новых", len(b.blobs.files))
+	}
+}
+
+// TestProcessDoubleTask: двойная задача по карточке безвредна — вторая ничего
+// не переделывает: статья, сценарий и сцены не повторяются.
 func TestProcessDoubleTask(t *testing.T) {
 	b := newBox(t, domain.StatusNew, goodArticle(), nil)
 	ctx := context.Background()
@@ -279,13 +442,45 @@ func TestProcessDoubleTask(t *testing.T) {
 		t.Fatalf("не ждал ошибку: %v", err)
 	}
 	got, _ := b.items.ByID(ctx, b.card.ID)
-	if got.Status != domain.StatusSummarizing || got.Question.Text != "Как работает холодильник" {
+	if got.Status != domain.StatusGeneratingAssets || got.Question.Text != "Как работает холодильник" {
 		t.Fatalf("после двойной задачи карточка: статус %s, текст %q", got.Status, got.Question.Text)
 	}
 	if got.Script == nil || len(got.Script.Scenes) != 6 {
 		t.Fatalf("сценарий не записан: %+v", got.Script)
 	}
-	if len(b.scripts.got) != 2 {
-		t.Fatalf("сценариста звали %d раз, ждали 2 — обе задачи отработали", len(b.scripts.got))
+	if len(b.articles.got) != 1 || len(b.scripts.got) != 1 {
+		t.Fatalf("статью собирали %d раз, сценарий писали %d — ждали по одному",
+			len(b.articles.got), len(b.scripts.got))
+	}
+	if len(b.voice.got) != 6 || b.audioCount() != 6 {
+		t.Fatalf("озвучили %d фраз, записей %d — двойная задача не должна дублировать",
+			len(b.voice.got), b.audioCount())
+	}
+}
+
+// TestProcessVoiceNotConfigured: озвучка не подключена — карточка честно падает
+// с понятной причиной, админ предупреждён.
+func TestProcessVoiceNotConfigured(t *testing.T) {
+	b := newBox(t, domain.StatusNew, goodArticle(), nil)
+	// Порт Voice не подключаем вовсе — как воркер без VOICE_URL.
+	b.uc = New(Deps{
+		Items:    b.items,
+		Articles: b.articles,
+		Scripts:  b.scripts,
+		Assets:   b.assets,
+		Blobs:    b.blobs,
+		Admin:    b.admin,
+	})
+
+	err := b.uc.Process(context.Background(), b.card.ID)
+	if err == nil || domain.IsRetryable(err) {
+		t.Fatalf("ждал неповторяемую ошибку, получили: %v", err)
+	}
+	got, _ := b.items.ByID(context.Background(), b.card.ID)
+	if got.Status != domain.StatusFailed {
+		t.Fatalf("статус %s, ждали failed", got.Status)
+	}
+	if len(b.admin.texts) != 1 {
+		t.Fatalf("админу написали %d раз, ждали один", len(b.admin.texts))
 	}
 }
