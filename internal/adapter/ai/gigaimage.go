@@ -57,8 +57,9 @@ func NewGigaImage(key, scope string, client *http.Client, put FilePutter) *GigaI
 		key:      strings.TrimSpace(key),
 		scope:    strings.TrimSpace(scope),
 		oauthURL: "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
-		chatURL:  "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
-		filesURL: "https://gigachat.devices.sberbank.ru/api/v1/files",
+		// Старый адрес закрыт 25.12.2026; новый единый — api.giga.chat.
+		chatURL:  "https://api.giga.chat/v1/chat/completions",
+		filesURL: "https://api.giga.chat/v1/files",
 		put:      put,
 	}
 }
