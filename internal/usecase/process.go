@@ -1,11 +1,11 @@
 package usecase
 
-// СЛОЙ: usecase. ЗАДАЧА: шаг 12 (feat/fetch).
-// ОТВЕТСТВЕННОСТЬ: работа по карточке — достать статью и собрать факты.
-// Статус меняется ДО этапа; сценарий (шаг 13), озвучка (14) и ролик (15) подключатся сюда же.
+// СЛОЙ: usecase. ЗАДАЧА: шаг 13 (feat/ai-script) — добавлен этап сценария.
+// ОТВЕТСТВЕННОСТЬ: работа по карточке — достать статью и написать историю из сцен.
+// Статус меняется ДО этапа; озвучка (шаг 14) и ролик (15) подключатся сюда же.
 // МОЖНО ИМПОРТИРОВАТЬ: context, fmt, internal/domain.
 // НЕЛЬЗЯ: знать про конкретные API, SQL, Telegram, Asynq.
-// ПОРТЫ: ItemRepository, ArticleFetcher, AdminNotifier.
+// ПОРТЫ: ItemRepository, ArticleFetcher, ScriptWriter, AdminNotifier.
 // ГОТОВО, КОГДА: повторяемая ошибка возвращается (очередь повторит), неповторяемая переводит
 // карточку в failed и сообщает админу; двойная задача в очереди безвредна.
 
@@ -66,12 +66,31 @@ func (u *Usecase) Process(ctx context.Context, itemID int64) error {
 
 	// В тексте карточки до сих пор лежала ссылка; теперь там заголовок статьи.
 	item.Question = domain.Question{Text: article.Title}
+
+	// Этап сценария: статус меняется ДО работы над ним. При повторе задачи карточка
+	// уже в summarizing — переводить не нужно (домен такие переходы запрещает).
+	if item.Status == domain.StatusExtracting {
+		if err := item.Move(domain.StatusSummarizing); err != nil {
+			return err
+		}
+		if err := u.Items.Save(ctx, item); err != nil {
+			return err
+		}
+	}
+
+	script, err := u.Scripts.Write(ctx, article)
+	if err != nil {
+		if domain.IsRetryable(err) {
+			return err // ИИ ответил пустотой или браком — очередь повторит задачу
+		}
+		return u.fail(ctx, item, err)
+	}
+	item.Script = &script
 	if err := u.Items.Save(ctx, item); err != nil {
 		return err
 	}
-	// Статья собрана и готова в памяти для следующих этапов: сценарий — шаг 13,
-	// озвучка — 14, ролик — 15. Пока карточка остаётся в extracting.
-	_ = article
+	// Сценарий написан и лежит в карточке. Озвучка (шаг 14) и ролик (15)
+	// подключатся сюда же; карточка остаётся в summarizing.
 	return nil
 }
 

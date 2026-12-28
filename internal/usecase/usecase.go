@@ -6,7 +6,7 @@ package usecase
 // НЕЛЬЗЯ: создавать адаптеры/подключения — зависимости приходят из cmd через DI.
 // ГОТОВО, КОГДА: New собирает все порты в структуру.
 
-// Deps — набор всех 14 портов для New; каждое поле обязательное.
+// Deps — набор портов для New; каждое поле обязательное.
 type Deps struct {
 	Items       ItemRepository
 	Assets      AssetRepository
@@ -16,6 +16,7 @@ type Deps struct {
 	Tasks       TaskEnqueuer
 	Articles    ArticleFetcher
 	Summary     Summarizer
+	Scripts     ScriptWriter // шаг 13: сценарий истории из сцен
 	Covers      CoverGenerator
 	Voice       SpeechSynthesizer
 	Video       VideoRenderer

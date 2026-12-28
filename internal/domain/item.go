@@ -45,11 +45,12 @@ var routes = map[ItemStatus][]ItemStatus{
 	StatusFailed:             {StatusNew},
 }
 
-// Item — карточка задания: вопрос ребёнка на входе, сюжет и посты на выходе.
+// Item — карточка задания: статья на входе, история-сценарий и посты на выходе.
 type Item struct {
 	ID        int64
 	Question  Question
-	SourceURL string // ссылка-источник фактов; пустая, если вопрос задан без ссылки
+	SourceURL string  // ссылка-источник фактов; пустая, если вход без ссылки
+	Script    *Script // история из сцен; nil, пока сценарий не написан (шаг 13)
 	Status    ItemStatus
 	CreatedAt time.Time
 	UpdatedAt time.Time

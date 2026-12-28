@@ -36,7 +36,9 @@ type Summary struct{ Text string }
 type Post struct{ Text string }
 
 // ImagePrompt — задание рисовалке: что изобразить на обложке или карточке.
-type ImagePrompt struct{ Text string }
+type ImagePrompt struct {
+	Text string `json:"text"`
+}
 
 // Image — готовая картинка, лежащая в хранилище.
 type Image struct {

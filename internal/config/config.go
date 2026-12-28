@@ -45,9 +45,10 @@ type YouTube struct {
 	ProxyURL string
 }
 
-// GigaChat — ключ API Сбера для текста и картинок.
+// GigaChat — ключ и область доступа API Сбера для текста и картинок.
 type GigaChat struct {
-	Key string
+	Key   string
+	Scope string // пусто = GIGACHAT_API_PERS (личный кабинет); для B2B — GIGACHAT_API_B2B
 }
 
 // Load собирает Config: сначала подгружает .env, затем читает окружение.
@@ -75,7 +76,7 @@ func Load() (*Config, error) {
 			ProxyURL: os.Getenv("TELEGRAM_PROXY_URL"),
 		},
 		YouTube:  YouTube{ProxyURL: os.Getenv("YOUTUBE_PROXY_URL")},
-		GigaChat: GigaChat{Key: os.Getenv("GIGACHAT_KEY")},
+		GigaChat: GigaChat{Key: os.Getenv("GIGACHAT_KEY"), Scope: os.Getenv("GIGACHAT_SCOPE")},
 	}
 	if err := c.check(); err != nil {
 		return nil, err
