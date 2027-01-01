@@ -39,8 +39,9 @@ const (
 Ответь только JSON без пояснений и без markdown:
 {"scenes":[{"no":1,"text":"фраза для озвучки","keyword":"ключевое слово"}]}`
 
-	// scriptModel — модель GigaChat для текста.
-	scriptModel = "GigaChat"
+	// scriptModel — модель GigaChat для текста. Старое имя «GigaChat» закрыто вместе
+	// со старым адресом 25.12.2026; новое поколение живёт на api.giga.chat.
+	scriptModel = "GigaChat-2"
 	// DefaultScope — область доступа по умолчанию: личный кабинет Сбера.
 	DefaultScope = "GIGACHAT_API_PERS"
 	// maxArticleRunes — сколько символов статьи уходит в запрос. Истории нужна суть,
@@ -75,7 +76,8 @@ func NewGigaChat(key, scope string, client *http.Client) *GigaChat {
 		key:      strings.TrimSpace(key),
 		scope:    strings.TrimSpace(scope),
 		oauthURL: "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
-		chatURL:  "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+		// Старый адрес gigachat.devices.sberbank.ru закрыт 25.12.2026; новый единый — api.giga.chat.
+		chatURL: "https://api.giga.chat/v1/chat/completions",
 	}
 }
 
@@ -155,9 +157,10 @@ func (g *GigaChat) chat(ctx context.Context, user string) (string, error) {
 
 // chatRequest — тело запроса к GigaChat.
 type chatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []chatMessage `json:"messages"`
-	MaxTokens int           `json:"max_tokens,omitempty"`
+	Model        string        `json:"model"`
+	Messages     []chatMessage `json:"messages"`
+	MaxTokens    int           `json:"max_tokens,omitempty"`
+	FunctionCall string        `json:"function_call,omitempty"` // "auto" — пусть модель сама зовёт рисование
 }
 
 // chatMessage — одно сообщение диалога.
